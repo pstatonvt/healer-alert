@@ -1,0 +1,7 @@
+package-as: HealerAlert
+
+ignore:
+  - assets
+  - tests
+  - tools
+  - README.md
