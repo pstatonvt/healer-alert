@@ -940,6 +940,7 @@ local function ReadLossOfControl()
         return nil, "secret"
     end
     if not IsNumber(n) or n < 1 then return {}, "ok" end
+    if n > (db.facts.locCountMax or 0) then Fact("locCountMax", n) end
     local list, typeState, timeState = {}, nil, nil
     for i = 1, math.min(n, 8) do
         local ok2, d = pcall(locGet, i)
@@ -951,6 +952,11 @@ local function ReadLossOfControl()
                 cat = "unknown"
             elseif type(lt) == "string" then
                 cat = LOC_CATEGORY[lt]
+                -- Every type name this client reports, so unexpected names show up in the saved file.
+                local seen = db.facts.locTypesSeen or ""
+                if not (("," .. seen .. ","):find("," .. lt .. ",", 1, true)) and #seen < 180 then
+                    Fact("locTypesSeen", seen == "" and lt or (seen .. "," .. lt))
+                end
             end
             if cat then
                 list[#list + 1] = { cat = cat, remaining = (IsNumber(tr) and tr > 0) and tr or nil }
@@ -978,6 +984,8 @@ end
 local pauseUntil = 0
 local inCinematic = false
 local controlLostSince        -- HasFullControl() went false at this time
+local controlFlagStuck = false -- the flag stayed off too long; ignored until it turns back on
+local CONTROL_LOST_MAX = 15   -- seconds the flag alone may hold a crowd control
 local reported = nil          -- { cat, untilTime } from a "Can't do that while ..." error
 
 local function PausedReason()
@@ -1019,12 +1027,21 @@ local function CurrentControl()
     local full = FullControl()
     if full == false and not explained then
         controlLostSince = controlLostSince or now
+        -- On this client the "full control" flag can stay off long after a stun ends
+        -- (seen in game: over a minute). Without loss-of-control data to back it up,
+        -- stop trusting it after a while, until the flag comes back on.
+        if not sawUnknown and now - controlLostSince > CONTROL_LOST_MAX then
+            if not controlFlagStuck then
+                controlFlagStuck = true
+                Fact("controlFlagStuck", Stamp())
+                Log("control flag still off after " .. CONTROL_LOST_MAX .. "s with no loss-of-control data: ignoring it")
+            end
         -- A blip of lost control (a knockback, a cutscene starting) shouldn't count.
-        if AnyHardCategory() and (sawUnknown or now - controlLostSince >= 0.15) then
+        elseif AnyHardCategory() and (sawUnknown or now - controlLostSince >= 0.15) then
             return "unknown", nil, sawUnknown and "loss of control" or "control lost"
         end
     else
-        controlLostSince = nil
+        controlLostSince, controlFlagStuck = nil, false
     end
     if reported and now < reported.untilTime and db.cats[reported.cat] then
         return reported.cat, nil, "game error"
@@ -1144,6 +1161,8 @@ local function EndControl()
     EndBanner()
     -- Not when control "ended" because you died, zoned or boarded a flight path.
     if PausedReason() then return end
+    -- Ended by the stuck-flag cutoff: we don't know you can act, so don't say so.
+    if controlFlagStuck then return end
     if s.announced and db.againEnabled and s.sentAt and GetTime() - s.sentAt >= 2 then
         local active, _, solo = Context()
         if active and not solo then Announce("again", s.cat) end
@@ -1680,16 +1699,31 @@ end
 local handlers = {
     -- Newer clients pass the unit first; older ones pass an index. Only other units are skipped.
     LOSS_OF_CONTROL_ADDED = function(unit)
-        if IsSecret(unit) or (type(unit) == "string" and unit ~= "player") then return end
+        if IsSecret(unit) then
+            Fact("locEventUnit", "secret")
+            return
+        end
+        if type(unit) == "string" and unit ~= "player" then
+            Fact("locEventUnit", unit:sub(1, 20))
+            return
+        end
         Fact("locEventsSeen", (db.facts.locEventsSeen or 0) + 1)
+        Log("game: loss-of-control event")
         Update()
     end,
     LOSS_OF_CONTROL_UPDATE = function(unit)
         if IsSecret(unit) or (type(unit) == "string" and unit ~= "player") then return end
         Update()
     end,
-    PLAYER_CONTROL_LOST = function() Fact("controlLostSeen", true); Update() end,
-    PLAYER_CONTROL_GAINED = function() Update() end,
+    PLAYER_CONTROL_LOST = function()
+        Fact("controlLostSeen", true)
+        Log("game: control lost")
+        Update()
+    end,
+    PLAYER_CONTROL_GAINED = function()
+        Log("game: control regained")
+        Update()
+    end,
     UI_ERROR_MESSAGE = function(...)
         local cat = UIErrorCategory(...)
         if not cat then return end
