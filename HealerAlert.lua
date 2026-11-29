@@ -91,6 +91,7 @@ local DEFAULTS = {
     includeTime = true,
     againEnabled = false,
     deathEnabled = true,
+    anyLoss = true,      -- in combat the game hides the type: count any loss of control
     minGap = 8,          -- seconds between messages
     minDuration = 1.5,   -- ignore shorter crowd control when its length is known
     showBanner = true,
@@ -102,7 +103,7 @@ local DEFAULTS = {
 }
 -- Per character: HealerAlertCharDB = { enabled = true, mode = "auto", hinted = true }
 
-local BOOLEANS = { "includeTime", "againEnabled", "deathEnabled", "showBanner", "playSound", "showMinimap" }
+local BOOLEANS = { "includeTime", "againEnabled", "deathEnabled", "anyLoss", "showBanner", "playSound", "showMinimap" }
 local LIMITS = { minGap = { 3, 30 }, minDuration = { 0, 5 } }
 local WHERE_KEYS = { "dungeon", "raid", "outdoors", "pvp", "solo" }
 local LOG_SIZE = 30
@@ -984,6 +985,7 @@ end
 local pauseUntil = 0
 local inCinematic = false
 local controlLostSince        -- HasFullControl() went false at this time
+local unknownSince           -- a loss of control with a hidden type has been active since
 local controlFlagStuck = false -- the flag stayed off too long; ignored until it turns back on
 local CONTROL_LOST_MAX = 15   -- seconds the flag alone may hold a crowd control
 local reported = nil          -- { cat, untilTime } from a "Can't do that while ..." error
@@ -1024,6 +1026,15 @@ local function CurrentControl()
     if best then return best, bestLeft, "loss of control" end
 
     local now = GetTime()
+    -- In combat this client hides the type, so the game can't tell us whether it's a stun or
+    -- a root. With "any loss of control" on, any of them counts as can't cast (after a short
+    -- moment, so a blip doesn't). With it off, the control flag must confirm it below.
+    if sawUnknown and db.anyLoss and AnyHardCategory() then
+        unknownSince = unknownSince or now
+        if now - unknownSince >= 0.3 then return "unknown", nil, "hidden loss of control" end
+    elseif not sawUnknown then
+        unknownSince = nil
+    end
     local full = FullControl()
     if full == false and not explained then
         controlLostSince = controlLostSince or now
@@ -1236,7 +1247,7 @@ end
 
 local function CreateOptions()
     local version = GetVersion()
-    local f = CreateWindow("HealerAlertOptions", 460, 600, "optionsPosition", 30,
+    local f = CreateWindow("HealerAlertOptions", 460, 622, "optionsPosition", 30,
         "Options" .. (version and ("   v" .. version) or ""))
     local controls = {}
     local function Track(c) controls[#controls + 1] = c; return c end
@@ -1295,13 +1306,17 @@ local function CreateOptions()
         AddCheck(info.label, function() return db.cats[cat] end, function(v) db.cats[cat] = v end,
             16 + col * 140, -196 - row * 22, info.tip .. "\nAnnounced as \"" .. info.word .. "\".")
     end
+    DbCheck("Any loss of control when the game hides its type", "anyLoss", 16, -240,
+        "In combat this client hides what kind of crowd control you're under.\n" ..
+        "On: any of it counts as can't cast and is announced as \"crowd-controlled\" (roots and interrupts too).\n" ..
+        "Off: only when the game also says you've lost control of your character (misses most silences).")
 
     -- Message
-    CreateSectionHeader(f, "Message", -246)
-    Label("Channel", 16, -268)
+    CreateSectionHeader(f, "Message", -268)
+    Label("Channel", 16, -290)
     local channel = CreateSegmented(f, CHANNEL_CHOICES, function() return db.channel end,
         function(v) db.channel = v; RefreshOptions() end, 58)
-    channel:SetPoint("TOPLEFT", f, "TOPLEFT", 110, -264)
+    channel:SetPoint("TOPLEFT", f, "TOPLEFT", 110, -286)
     Track(channel)
 
     local TEMPLATE_TIP = "Words in braces are filled in:\n{name} your name\n{status} stunned, feared, silenced...\n{time} how long, like (4s), when known\n\nPress Enter to save, Esc to undo. Clear it to get the default back."
@@ -1311,7 +1326,7 @@ local function CreateOptions()
         { kind = "death", label = "When I die" },
     }
     for i, r in ipairs(rows) do
-        local y = -294 - (i - 1) * 26
+        local y = -316 - (i - 1) * 26
         Label(r.label, 16, y - 4)
         local input = CreateInput(f, 334, function() return db.templates[r.kind] end, function(v)
             db.templates[r.kind] = CleanTemplate(v) or DEFAULT_TEMPLATES[r.kind]
@@ -1321,40 +1336,40 @@ local function CreateOptions()
         f["input_" .. r.kind] = input
         Track(input)
     end
-    DbCheck("Include how long", "includeTime", 16, -374,
+    DbCheck("Include how long", "includeTime", 16, -396,
         "Add the time left, like (4s), when the game tells us.\nIn combat this client may hide it; then it's left out.")
-    DbCheck("Say when I can cast again", "againEnabled", 146, -374,
+    DbCheck("Say when I can cast again", "againEnabled", 146, -396,
         "After an announced crowd control ends, send the \"Can cast again\" line.\nOnly when it lasted at least 2 seconds.")
-    DbCheck("Say when I die", "deathEnabled", 330, -374, "Send the \"When I die\" line when you die as the healer.")
+    DbCheck("Say when I die", "deathEnabled", 330, -396, "Send the \"When I die\" line when you die as the healer.")
     f.preview = CreateText(f, 10, TEXT_DIM)
-    f.preview:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -398)
+    f.preview:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -420)
     f.preview:SetPoint("RIGHT", f, "RIGHT", -16, 0)
 
     -- Spam control
-    CreateSectionHeader(f, "Spam control", -424)
+    CreateSectionHeader(f, "Spam control", -446)
     local gap = CreateSlider(f, "Time between messages", 3, 30, 1, function(v) return v .. " s" end,
         function() return db.minGap end, function(v) db.minGap = v end,
         "A new crowd control is announced only when at least this long has passed since the last message.")
-    gap:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -442)
+    gap:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -464)
     Track(gap)
     local short = CreateSlider(f, "Ignore shorter than", 0, 5, 0.5,
         function(v) return v == 0 and "off" or (string.format("%.1f", v) .. " s") end,
         function() return db.minDuration end, function(v) db.minDuration = v end,
         "Skip very short stuns.\nOnly works when the game tells us how long it lasts.")
-    short:SetPoint("TOPLEFT", f, "TOPLEFT", 248, -442)
+    short:SetPoint("TOPLEFT", f, "TOPLEFT", 248, -464)
     Track(short)
 
     -- On screen
-    CreateSectionHeader(f, "On screen", -492)
-    DbCheck("Alert banner", "showBanner", 16, -510,
+    CreateSectionHeader(f, "On screen", -514)
+    DbCheck("Alert banner", "showBanner", 16, -532,
         "Show a banner when you're crowd-controlled, with the time left and whether your group was told.")
-    DbCheck("Sound", "playSound", 136, -510, "Play the raid warning sound with the banner.")
-    DbCheck("Minimap button", "showMinimap", 246, -510,
+    DbCheck("Sound", "playSound", 136, -532, "Play the raid warning sound with the banner.")
+    DbCheck("Minimap button", "showMinimap", 246, -532,
         "Show the Healer Alert button on the minimap.\nYou can also type /healeralert minimap.",
         function() UpdateMinimapButton() end)
 
     local move = CreateFlatButton(f, "Move banner", 100, 22)
-    move:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -540)
+    move:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -562)
     move.tooltip = "Show the banner so you can drag it where you want it."
     move:SetScript("OnClick", function() SetBannerMoving(not bannerMoving) end)
     f.moveButton = move
@@ -1543,6 +1558,8 @@ local function PrintStatus()
         "   events seen: " .. tostring(f.locEventsSeen or 0))
     print("  Loss-of-control fields out of combat: " .. Mark(f.locOutOfCombat or "not seen yet") ..
         "   in combat: " .. Mark(f.locCombat or "not seen yet"))
+    print("  Types seen: " .. Mark(f.locTypesSeen or "none yet") .. "   most at once: " .. tostring(f.locCountMax or 0) ..
+        "   count any hidden loss of control: " .. Mark(db.anyLoss))
     local full = FullControl()
     print("  HasFullControl: " .. Mark(type(HasFullControl) == "function" and (full == nil and (f.fullControl or "unknown") or "readable") or "absent") ..
         "   control events: " .. Mark(supports.controlEvents) .. "   seen: " .. Mark(f.controlLostSeen or false))

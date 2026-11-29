@@ -32,9 +32,12 @@ Healer Alert tells your group in chat:
 
 - Crowd control is read from the game's loss-of-control data, the same data
   behind the "Stunned 3.2" box under your character. If the game hides the
-  details in combat, the line says "crowd-controlled" without a time. Backups:
-  the game's "you don't have control" check, and the "Can't do that while
-  silenced" error when you try to cast.
+  details in combat (this client does), the line says "crowd-controlled"
+  without a time. By default any loss of control counts then, so roots and
+  interrupt lockouts in combat are announced too; turn off "Any loss of
+  control when the game hides its type" to be stricter. Backups: the game's
+  "you don't have control" check, and the "Can't do that while silenced"
+  error when you try to cast.
 - The game only allows automatic **/say and /yell inside instances**. Outdoors
   Healer Alert uses party or raid chat instead.
 - During **boss fights, Mythic+ and rated PvP**, the game blocks all chat sent by
