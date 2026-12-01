@@ -9,9 +9,9 @@ Healer Alert tells your group in chat:
 
 ## Features
 
-- Speaks up for **stuns, fears, incapacitates (polymorph, sap, sleep), mind
-  control and silences**; interrupt lockouts optional. Roots, snares and
-  disarms are ignored, because you can still heal through them
+- Speaks up only when you can't heal: **stuns, fears, incapacitates (polymorph,
+  sap, sleep), mind control and silences**; interrupt lockouts optional. Roots,
+  snares and disarms are ignored, because you can still heal through them
 - Only when you're the healer: your group role, or your
   [Role Lock](https://github.com/pstatonvt/role-lock) role when no group role is
   set. Each character can also be set to Always or Never
@@ -30,14 +30,14 @@ Healer Alert tells your group in chat:
 
 ## How it works, and what the game allows
 
-- Crowd control is read from the game's loss-of-control data, the same data
-  behind the "Stunned 3.2" box under your character. If the game hides the
-  details in combat (this client does), the line says "crowd-controlled"
-  without a time. By default any loss of control counts then, so roots and
-  interrupt lockouts in combat are announced too; turn off "Any loss of
-  control when the game hides its type" to be stricter. Backups: the game's
-  "you don't have control" check, and the "Can't do that while silenced"
-  error when you try to cast.
+- It speaks up only when you can't heal. Crowd control is read from the game's
+  loss-of-control data, the same data behind the "Stunned 3.2" box under your
+  character. In combat this client hides which kind it is, so it counts when
+  the game also says you've lost control of your character (stun, fear,
+  incapacitate, mind control); the line then says "crowd-controlled" without
+  a time. Silences are caught the moment you try to cast and the game says
+  "Can't do that while silenced". Roots, snares, disarms and interrupts are
+  never announced in combat.
 - The game only allows automatic **/say and /yell inside instances**. Outdoors
   Healer Alert uses party or raid chat instead.
 - During **boss fights, Mythic+ and rated PvP**, the game blocks all chat sent by
