@@ -62,3 +62,7 @@ Healer Alert tells your group in chat:
 
 Install from CurseForge, or copy this folder into
 `World of Warcraft\<flavor>\Interface\AddOns\HealerAlert`.
+
+## Support
+
+Enjoying it? [Buy me a coffee](https://buymeacoffee.com/pstaton)
