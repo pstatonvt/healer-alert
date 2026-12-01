@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: |cffff7d0aHealer Alert|r
 ## Notes: When you're the healer and get stunned, feared, silenced or otherwise can't cast, tells your group in /say (or party chat). Type /healeralert.
-## Version: 1.0.3
+## Version: 1.0.4
 ## IconTexture: Interface\AddOns\HealerAlert\media\icon
 ## SavedVariables: HealerAlertDB
 ## SavedVariablesPerCharacter: HealerAlertCharDB

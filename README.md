@@ -32,12 +32,15 @@ Healer Alert tells your group in chat:
 
 - It speaks up only when you can't heal. Crowd control is read from the game's
   loss-of-control data, the same data behind the "Stunned 3.2" box under your
-  character. In combat this client hides which kind it is, so it counts when
+  character. This client hides which kind it is, so it counts in combat when
   the game also says you've lost control of your character (stun, fear,
   incapacitate, mind control); the line then says "crowd-controlled" without
   a time. Silences are caught the moment you try to cast and the game says
   "Can't do that while silenced". Roots, snares, disarms and interrupts are
-  never announced in combat.
+  never announced, and neither are portals, elevators or cutscenes (out of
+  combat).
+- The alert banner has an X to close it, never stays up more than 30 seconds
+  without a known time, and is cleared by any loading screen.
 - The game only allows automatic **/say and /yell inside instances**. Outdoors
   Healer Alert uses party or raid chat instead.
 - During **boss fights, Mythic+ and rated PvP**, the game blocks all chat sent by

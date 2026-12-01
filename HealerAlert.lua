@@ -787,6 +787,8 @@ end
 -------------------------------------------------------------------------------
 local banner
 local bannerMoving = false
+local BANNER_MAX = 30 -- seconds an alert with no known time may stay on screen
+local state -- current crowd control (defined fully under Announcing)
 
 local function CreateBanner()
     local f = CreateFrame("Frame", "HealerAlertBanner", UIParent)
@@ -814,7 +816,19 @@ local function CreateBanner()
     f.title = CreateText(f, 19, ACCENT, "LEFT", "OUTLINE")
     f.title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, -1)
     f.timer = CreateText(f, 19, TEXT_MAIN, "RIGHT", "OUTLINE")
-    f.timer:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -10)
+    f.timer:SetPoint("TOPRIGHT", f, "TOPRIGHT", -30, -10)
+
+    -- Close: hides it for this crowd control (it comes back for the next one).
+    local close = CreateFlatButton(f, "X", 16, 16)
+    close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -5)
+    close.hoverColor = DANGER
+    close.tooltip = "Hide this alert"
+    close:SetScript("OnClick", function()
+        if bannerMoving then return end
+        f:Hide()
+        if state then state.dismissed = true end
+    end)
+    f.closeButton = close
     f.sub = CreateText(f, 11, TEXT_DIM)
     f.sub:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 10, 1)
     f.sub:SetPoint("RIGHT", f, "RIGHT", -12, 0)
@@ -841,7 +855,9 @@ local function CreateBanner()
                 self.timer:SetText("")
             end
         end
-        if self.hideAt and now >= self.hideAt and not bannerMoving then
+        -- Never stays up for good: 30 s when the game gave no time, else 5 s past it.
+        local limit = self.expires and (self.expires + 5) or (self.shownAt and self.shownAt + BANNER_MAX)
+        if not bannerMoving and ((self.hideAt and now >= self.hideAt) or (limit and now >= limit)) then
             self.hideAt = nil
             self:Hide()
         end
@@ -859,6 +875,7 @@ local function ShowBanner(cat, remaining, subText)
     banner.timer:SetText("")
     banner.sub:SetText(subText or "")
     banner.hideAt = nil
+    banner.shownAt = GetTime()
     banner:Show()
 end
 
@@ -1005,7 +1022,7 @@ end
 -- The crowd control stopping you right now: category, seconds left (or nil), source.
 local function CurrentControl()
     if PausedReason() then return nil end
-    local entries = ReadLossOfControl()
+    local entries, locStatus = ReadLossOfControl()
     local best, bestRank, bestLeft, sawUnknown, explained = nil, -1, nil, false, false
     if entries then
         for _, e in ipairs(entries) do
@@ -1029,8 +1046,15 @@ local function CurrentControl()
     -- (you can still heal). It only counts when the game also says you've lost control of your
     -- character (stun, fear, incapacitate, mind control). Silences are caught by the game's
     -- "Can't do that while silenced" error instead.
+    -- This client hides the type out of combat too, and portals, elevators and cutscenes also
+    -- take control away (a mage portal triggered an alert in 1.0.3). So a hidden-type crowd
+    -- control only counts in combat. The control flag alone (no loss-of-control entry at all)
+    -- is trusted only when loss-of-control data can't be read; when it can, a real crowd
+    -- control always shows up there.
+    local inCombat = InCombat()
+    local flagAlone = (locStatus == "absent") or (locStatus ~= "ok" and inCombat)
     local full = FullControl()
-    if full == false and not explained then
+    if full == false and not explained and ((sawUnknown and inCombat) or (not sawUnknown and flagAlone)) then
         controlLostSince = controlLostSince or now
         -- On this client the "full control" flag can stay off long after a stun ends
         -- (seen in game: over a minute). Without loss-of-control data to back it up,
@@ -1045,7 +1069,7 @@ local function CurrentControl()
         elseif AnyHardCategory() and (sawUnknown or now - controlLostSince >= 0.15) then
             return "unknown", nil, sawUnknown and "loss of control" or "control lost"
         end
-    else
+    elseif full ~= false then
         controlLostSince, controlFlagStuck = nil, false
     end
     if reported and now < reported.untilTime and db.cats[reported.cat] then
@@ -1057,7 +1081,7 @@ end
 -------------------------------------------------------------------------------
 -- Announcing
 -------------------------------------------------------------------------------
-local state = nil       -- current crowd control: { cat, start, announced, sentAt }
+state = nil             -- current crowd control: { cat, start, announced, sentAt, dismissed }
 local deadAnnounced = false
 
 local function ChannelName(chatType) return CHANNEL_LABEL[chatType] or chatType end
@@ -1740,6 +1764,8 @@ local handlers = {
     PLAYER_ENTERING_WORLD = function()
         pauseUntil = GetTime() + 3
         state, reported, controlLostSince = nil, nil, nil
+        -- A loading screen ends whatever was going on: never leave an alert behind.
+        if banner and banner:IsShown() and not bannerMoving then banner:Hide() end
         if not charDB.hinted then
             charDB.hinted = true
             C_Timer.After(5, function()
