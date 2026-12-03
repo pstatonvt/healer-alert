@@ -10,8 +10,12 @@ Healer Alert tells your group in chat:
 ## Features
 
 - Speaks up only when you can't heal: **stuns, fears, incapacitates (polymorph,
-  sap, sleep), mind control and silences**; interrupt lockouts optional. Roots,
-  snares and disarms are ignored, because you can still heal through them
+  sap, sleep), mind control, silences and healing lockouts**. Roots, snares and
+  disarms are ignored, because you can still heal through them
+- **Healing lockouts** name the school: when a Kick, Pummel or Counterspell
+  locks the school your heals use, it says "Ashwyn is Holy locked, unable to
+  cast". A lock on a school you don't heal with (a priest's Shadow, a druid's
+  Arcane) is ignored
 - Only when you're the healer: your group role, or your
   [Role Lock](https://github.com/pstatonvt/role-lock) role when no group role is
   set. Each character can also be set to Always or Never
@@ -36,9 +40,17 @@ Healer Alert tells your group in chat:
   the game also says you've lost control of your character (stun, fear,
   incapacitate, mind control); the line then says "crowd-controlled" without
   a time. Silences are caught the moment you try to cast and the game says
-  "Can't do that while silenced". Roots, snares, disarms and interrupts are
-  never announced, and neither are portals, elevators or cutscenes (out of
-  combat).
+  "Can't do that while silenced". Roots, snares and disarms are never
+  announced, and neither are portals, elevators or cutscenes (out of combat).
+- **Healing lockouts.** When the game says which school is locked, that's
+  used. This client hides it, so a lockout is recognised when your own cast is
+  interrupted at the same moment a new loss of control starts on you (moving
+  or pressing Esc interrupts a cast too, but starts no loss of control). The
+  locked school is the one of the spell you were casting: Holy for priests and
+  paladins, Nature for druids and shamans, except Mind Blast, Mind Flay, Mind
+  Control, Mind Soothe, Mind Vision, Mana Burn and Starfire, which lock a school
+  you don't heal with. The game hides the time left, so the line has none; the
+  alert ends when that loss of control does.
 - The alert banner has an X to close it, never stays up more than 30 seconds
   without a known time, and is cleared by any loading screen.
 - The game only allows automatic **/say and /yell inside instances**. Outdoors
@@ -55,6 +67,7 @@ Healer Alert tells your group in chat:
 - `/healeralert mode auto | always | never` sets when this character counts as the healer
 - `/healeralert test` previews the banner and message (nothing is sent)
 - `/healeralert test send` really sends one sample line
+- `/healeralert test lockout` previews a healing lockout line ("Holy locked")
 - `/healeralert status` shows what this client allows and what the addon sees
 - `/healeralert log` lists the last 30 decisions (sent, blocked, skipped, and why)
 - `/healeralert minimap` shows or hides the minimap button

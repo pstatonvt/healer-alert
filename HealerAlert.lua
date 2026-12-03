@@ -54,9 +54,33 @@ local CATEGORY_INFO = {
     charm = { label = "Mind control", word = "mind-controlled", rank = 6,
         tip = "Mind control and charms: you fight for the enemy." },
     silence = { label = "Silences", word = "silenced", rank = 2, tip = "Silences: you can move but can't cast." },
-    lockout = { label = "Interrupt lockouts", word = "locked out", rank = 1,
-        tip = "Being interrupted locks one school of spells for a few seconds.\nFrequent and short, so it's off by default." },
-    unknown = { word = "crowd-controlled", rank = 0 },
+    lockout = { label = "Healing lockouts", word = "locked out", rank = 0,
+        tip = "An interrupt (Kick, Pummel, Counterspell...) locks the school of the spell you were casting.\n" ..
+            "When that's the school your heals use (Holy for priests and paladins, Nature for druids\n" ..
+            "and shamans), it says so, like \"Holy locked\". A lock on another school, such as a priest's\n" ..
+            "Shadow, is ignored: you can still heal." },
+    unknown = { word = "crowd-controlled", rank = 1 },
+}
+-- Spell schools (bit flags), named with the game's own words when it has them.
+local SCHOOLS = {
+    { bit = 1, key = "STRING_SCHOOL_PHYSICAL", name = "Physical" },
+    { bit = 2, key = "STRING_SCHOOL_HOLY", name = "Holy" },
+    { bit = 4, key = "STRING_SCHOOL_FIRE", name = "Fire" },
+    { bit = 8, key = "STRING_SCHOOL_NATURE", name = "Nature" },
+    { bit = 16, key = "STRING_SCHOOL_FROST", name = "Frost" },
+    { bit = 32, key = "STRING_SCHOOL_SHADOW", name = "Shadow" },
+    { bit = 64, key = "STRING_SCHOOL_ARCANE", name = "Arcane" },
+}
+local SCHOOL_HOLY, SCHOOL_NATURE, SCHOOL_SHADOW, SCHOOL_ARCANE = 2, 8, 32, 64
+-- The school each healing class heals with: a lock on it means no heals until it ends.
+local HEAL_SCHOOL = { PRIEST = SCHOOL_HOLY, PALADIN = SCHOOL_HOLY, DRUID = SCHOOL_NATURE, SHAMAN = SCHOOL_NATURE }
+-- Spells with a cast time that healers cast outside their healing school (English names).
+-- When the game hides the locked school, the interrupted spell tells us; anything not
+-- listed is taken to be in the healing school.
+local OFF_SCHOOL_SPELLS = {
+    ["Mind Blast"] = SCHOOL_SHADOW, ["Mind Flay"] = SCHOOL_SHADOW, ["Mind Control"] = SCHOOL_SHADOW,
+    ["Mind Soothe"] = SCHOOL_SHADOW, ["Mind Vision"] = SCHOOL_SHADOW, ["Mana Burn"] = SCHOOL_ARCANE,
+    ["Starfire"] = SCHOOL_ARCANE,
 }
 -- The game's own "Can't do that while ..." errors, a late backup when loss of control can't be read.
 local UI_ERROR_CATEGORY = {
@@ -97,7 +121,7 @@ local DEFAULTS = {
     playSound = true,
     showMinimap = true,
     minimapAngle = 225,
-    cats = { stun = true, fear = true, incap = true, charm = true, silence = true, lockout = false },
+    cats = { stun = true, fear = true, incap = true, charm = true, silence = true, lockout = true },
     where = { dungeon = true, raid = true, outdoors = true, pvp = false, solo = false },
 }
 -- Per character: HealerAlertCharDB = { enabled = true, mode = "auto", hinted = true }
@@ -304,6 +328,56 @@ local function InInstance()
     return inside and true or false, type(kind) == "string" and kind or "none"
 end
 
+local function PlayerClass()
+    if type(UnitClass) ~= "function" then return nil end
+    local ok, _, file = pcall(UnitClass, "player")
+    if ok and type(file) == "string" and not IsSecret(file) then return file end
+    return nil
+end
+
+-- The school this character heals with, or nil for a class with no heals of its own.
+local function HealSchool()
+    return HEAL_SCHOOL[PlayerClass() or ""]
+end
+
+local function HasBit(mask, b)
+    return math.floor(mask / b) % 2 == 1
+end
+
+-- "Holy", "Holy and Shadow"; nil when the mask names no school or more than two.
+local function SchoolNames(mask)
+    if not IsNumber(mask) or mask <= 0 then return nil end
+    local names = {}
+    for _, s in ipairs(SCHOOLS) do
+        if HasBit(mask, s.bit) then
+            local n = rawget(_G, s.key)
+            names[#names + 1] = (type(n) == "string" and n ~= "" and not IsSecret(n)) and n or s.name
+        end
+    end
+    if #names == 0 or #names > 2 then return nil end
+    return table.concat(names, " and ")
+end
+
+-- "Holy locked", or nil when the school can't be named.
+local function LockWord(mask)
+    local names = SchoolNames(mask)
+    return names and (names .. " locked") or nil
+end
+
+-- A spell's name from its ID, or nil when it can't be read.
+local function SpellName(id)
+    if type(id) ~= "number" or IsSecret(id) then return nil end
+    local fn = C_Spell and C_Spell.GetSpellName
+    local ok, name = false, nil
+    if type(fn) == "function" then
+        ok, name = pcall(fn, id)
+    elseif type(GetSpellInfo) == "function" then
+        ok, name = pcall(GetSpellInfo, id)
+    end
+    if ok and type(name) == "string" and not IsSecret(name) and name ~= "" then return name end
+    return nil
+end
+
 local LE_INSTANCE = LE_PARTY_CATEGORY_INSTANCE or 2
 local LE_HOME = LE_PARTY_CATEGORY_HOME or 1
 
@@ -435,11 +509,15 @@ end
 
 local function Escape(s) return (s:gsub("%%", "%%%%")) end
 
-local function FillTemplate(kind, cat, remaining)
+-- What {status} says: "stunned", or for a lockout the school, like "Holy locked".
+local function StatusWord(cat, word)
+    return word or (CATEGORY_INFO[cat] or CATEGORY_INFO.unknown).word
+end
+
+local function FillTemplate(kind, cat, remaining, word)
     local t = db.templates[kind] or DEFAULT_TEMPLATES[kind]
-    local info = CATEGORY_INFO[cat] or CATEGORY_INFO.unknown
     local s = t:gsub("{name}", Escape(PlayerName() or "The healer"))
-    s = s:gsub("{status}", Escape(info.word))
+    s = s:gsub("{status}", Escape(StatusWord(cat, word)))
     s = s:gsub("{time}", Escape(TimeText(remaining)))
     s = s:gsub("|", ""):gsub("%s+", " "):gsub("%(%s*%)", ""):gsub("%s+([,%.!?%)])", "%1")
     s = s:gsub("^%s+", ""):gsub("%s+$", "")
@@ -865,11 +943,10 @@ local function CreateBanner()
     return f
 end
 
-local function ShowBanner(cat, remaining, subText)
+local function ShowBanner(cat, remaining, subText, word)
     if not banner then banner = CreateBanner() end
     if bannerMoving then return end
-    local info = CATEGORY_INFO[cat] or CATEGORY_INFO.unknown
-    banner.title:SetText(string.upper(info.word))
+    banner.title:SetText(string.upper(StatusWord(cat, word)))
     banner.title:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
     banner.expires = IsNumber(remaining) and (GetTime() + remaining) or nil
     banner.timer:SetText("")
@@ -925,7 +1002,7 @@ end
 -- Detecting loss of control
 -------------------------------------------------------------------------------
 local locCount, locGet -- resolved at login
-local supports = { loc = false, locEvents = false, controlEvents = false, uiErrors = false }
+local supports = { loc = false, locEvents = false, controlEvents = false, uiErrors = false, interrupts = false }
 
 local function ResolveLossOfControl()
     local c = rawget(_G, "C_LossOfControl")
@@ -948,7 +1025,26 @@ local function Worse(a, b) -- "secret" beats "ok"
     return a or b
 end
 
--- Active entries as { cat, remaining }, or nil plus "absent" / "error" / "secret".
+-- The number of loss-of-control entries on you, or nil when it can't be read.
+local function LocCountNow()
+    if not locCount then return nil end
+    local ok, n = pcall(locCount)
+    if not ok or IsSecret(n) or not IsNumber(n) then return nil end
+    return n
+end
+
+-- A readable interrupt lockout: nil when it locks a school your heals don't use,
+-- else "lockout" plus the word for it ("Holy locked"; nil when the school is hidden).
+local function LockoutEntry(d)
+    local school, ss = Field(d, "lockoutSchool")
+    if ss == "secret" or not IsNumber(school) or school <= 0 then return "lockout", nil end
+    local heal = HealSchool()
+    if heal and not HasBit(school, heal) then return nil end -- you can still heal
+    return "lockout", LockWord(school)
+end
+
+-- Active entries as { cat, remaining, word } plus "ok" and the entry count,
+-- or nil plus "absent" / "error" / "secret".
 local function ReadLossOfControl()
     if not locCount then return nil, "absent" end
     local ok, n = pcall(locCount)
@@ -957,7 +1053,7 @@ local function ReadLossOfControl()
         Fact(InCombat() and "locCombat" or "locOutOfCombat", "count secret")
         return nil, "secret"
     end
-    if not IsNumber(n) or n < 1 then return {}, "ok" end
+    if not IsNumber(n) or n < 1 then return {}, "ok", IsNumber(n) and n or nil end
     if n > (db.facts.locCountMax or 0) then Fact("locCountMax", n) end
     local list, typeState, timeState = {}, nil, nil
     for i = 1, math.min(n, 8) do
@@ -965,7 +1061,7 @@ local function ReadLossOfControl()
         if ok2 and d ~= nil then
             local lt, ls = Field(d, "locType")
             local tr, ts = Field(d, "timeRemaining")
-            local cat
+            local cat, word
             if ls == "secret" then
                 cat = "unknown"
             elseif type(lt) == "string" then
@@ -976,8 +1072,9 @@ local function ReadLossOfControl()
                     Fact("locTypesSeen", seen == "" and lt or (seen .. "," .. lt))
                 end
             end
+            if cat == "lockout" then cat, word = LockoutEntry(d) end
             if cat then
-                list[#list + 1] = { cat = cat, remaining = (IsNumber(tr) and tr > 0) and tr or nil }
+                list[#list + 1] = { cat = cat, word = word, remaining = (IsNumber(tr) and tr > 0) and tr or nil }
             end
             typeState, timeState = Worse(typeState, ls), Worse(timeState, ts)
         end
@@ -985,7 +1082,53 @@ local function ReadLossOfControl()
     if typeState then
         Fact(InCombat() and "locCombat" or "locOutOfCombat", "type " .. typeState .. ", time " .. (timeState or "?"))
     end
-    return list, "ok"
+    return list, "ok", n
+end
+
+-------------------------------------------------------------------------------
+-- Interrupt lockouts when the game hides the loss-of-control type
+-------------------------------------------------------------------------------
+-- This client hides which kind of loss of control you have, so a lockout is recognised by
+-- two things happening together: your own cast is interrupted, and a new loss of control
+-- starts on you without taking control of your character away. Moving or pressing Esc
+-- interrupts a cast too, but starts no loss of control, so those never count.
+local LOCK_PAIR_WINDOW = 0.25 -- seconds between the interrupt and the loss of control
+local LOCK_MAX = 10           -- longest a lockout is held when we can see it end (Counterspell)
+local LOCK_GUESS = 5          -- how long one is held when the game hides the entry count
+local interruptAt, interruptSpell -- your last interrupted cast
+local locAddedAt, locBaseline     -- the last new loss of control on you, and the count before it
+local hiddenLock                  -- { word, start, untilTime, baseline }
+
+local function TryHiddenLock()
+    if not interruptAt or not locAddedAt or math.abs(interruptAt - locAddedAt) > LOCK_PAIR_WINDOW then return end
+    local now, baseline = GetTime(), locBaseline
+    local spell = SpellName(interruptSpell)
+    interruptAt, locAddedAt, interruptSpell = nil, nil, nil -- one pair, one lockout
+    local heal = HealSchool()
+    local school = (spell and OFF_SCHOOL_SPELLS[spell]) or heal
+    if heal and school and not HasBit(school, heal) then
+        Log((LockWord(school) or "locked out") .. " (" .. spell .. " interrupted): you can still heal, ignored")
+        return
+    end
+    hiddenLock = { word = school and LockWord(school) or nil, start = now, baseline = baseline,
+        untilTime = now + (baseline and LOCK_MAX or LOCK_GUESS) }
+    Fact("lockoutsSeen", (db.facts.lockoutsSeen or 0) + 1)
+    Log("interrupted with a loss of control: " .. (hiddenLock.word or "locked out") ..
+        (spell and (" (" .. spell .. ")") or ""))
+end
+
+-- The hidden lockout while it lasts: its word, or nil once it's over.
+local function HiddenLockActive(now, lostControl, count)
+    local lock = hiddenLock
+    if not lock then return nil end
+    local over = now >= lock.untilTime
+        or lostControl -- control taken away: a stun did the interrupting, not a lockout
+        or (lock.baseline and count and count <= lock.baseline) -- its loss-of-control entry is gone
+    if over then
+        hiddenLock = nil
+        return nil
+    end
+    return lock.word or CATEGORY_INFO.lockout.word
 end
 
 local function FullControl()
@@ -1019,11 +1162,12 @@ local function AnyHardCategory()
     return db.cats.stun or db.cats.fear or db.cats.incap or db.cats.charm
 end
 
--- The crowd control stopping you right now: category, seconds left (or nil), source.
+-- The crowd control stopping you right now: category, seconds left (or nil), source,
+-- and for a lockout the words for it ("Holy locked", or nil).
 local function CurrentControl()
     if PausedReason() then return nil end
-    local entries, locStatus = ReadLossOfControl()
-    local best, bestRank, bestLeft, sawUnknown, explained = nil, -1, nil, false, false
+    local entries, locStatus, count = ReadLossOfControl()
+    local best, bestRank, bestLeft, bestWord, sawUnknown, explained = nil, -1, nil, nil, false, false
     if entries then
         for _, e in ipairs(entries) do
             if e.cat == "unknown" then
@@ -1035,11 +1179,11 @@ local function CurrentControl()
                 local r = CATEGORY_INFO[e.cat].rank
                 -- Too short to announce: ranks below anything that will be.
                 if e.remaining and e.remaining < db.minDuration then r = r - 100 end
-                if r > bestRank then best, bestRank, bestLeft = e.cat, r, e.remaining end
+                if r > bestRank then best, bestRank, bestLeft, bestWord = e.cat, r, e.remaining, e.word end
             end
         end
     end
-    if best then return best, bestLeft, "loss of control" end
+    if best then return best, bestLeft, "loss of control", bestWord end
 
     local now = GetTime()
     -- In combat this client hides the type, so a hidden loss of control alone could be a root
@@ -1075,6 +1219,8 @@ local function CurrentControl()
     if reported and now < reported.untilTime and db.cats[reported.cat] then
         return reported.cat, nil, "game error"
     end
+    local lockWord = HiddenLockActive(now, full == false and not controlFlagStuck, count)
+    if lockWord and db.cats.lockout then return "lockout", nil, "interrupt", lockWord end
     return nil
 end
 
@@ -1087,8 +1233,8 @@ local deadAnnounced = false
 local function ChannelName(chatType) return CHANNEL_LABEL[chatType] or chatType end
 
 -- kind: "start", "again", "death". Returns true when a line went to chat.
-local function Announce(kind, cat, remaining, force)
-    local text = FillTemplate(kind, cat, remaining)
+local function Announce(kind, cat, remaining, force, word)
+    local text = FillTemplate(kind, cat, remaining, word)
     local now = GetTime()
     local chatType, note = ResolveChannel()
     if not chatType then
@@ -1125,11 +1271,10 @@ end
 
 local UpdateMinimapButton -- defined below
 
-local function StartControl(cat, remaining, source)
-    state = { cat = cat, start = GetTime(), announced = false }
-    local info = CATEGORY_INFO[cat] or CATEGORY_INFO.unknown
+local function StartControl(cat, remaining, source, word)
+    state = { cat = cat, word = word, start = GetTime(), announced = false }
     local active, why, solo = Context()
-    local what = info.word .. (remaining and string.format(" %.1fs", remaining) or "") .. " (" .. source .. ")"
+    local what = StatusWord(cat, word) .. (remaining and string.format(" %.1fs", remaining) or "") .. " (" .. source .. ")"
     if not active then
         Log(what .. ": not announced, " .. why)
         return
@@ -1140,7 +1285,7 @@ local function StartControl(cat, remaining, source)
         return
     end
     if db.showBanner then
-        ShowBanner(cat, remaining, "")
+        ShowBanner(cat, remaining, "", word)
         PlayAlertSound()
     end
     if solo then
@@ -1148,36 +1293,36 @@ local function StartControl(cat, remaining, source)
         SetBannerSub("Solo: nothing sent to chat")
         return
     end
-    local sent, result = Announce("start", cat, remaining)
+    local sent, result = Announce("start", cat, remaining, nil, word)
     state.announced = sent
     if sent then state.sentAt = GetTime() end
     SetBannerSub(sent and ("Told your group (" .. string.gsub(result, "^told group in ", "") .. ")") or ("Not sent: " .. result))
     Log(what .. (sent and ": announced" or ": not sent"))
 end
 
-local function ChainControl(cat, remaining, source)
-    local old = state.cat
+local function ChainControl(cat, remaining, source, word)
+    local old = StatusWord(state.cat, state.word)
     if state.ignored then
         -- The first one was too short to mention; this one gets its own chance.
         state = nil
-        StartControl(cat, remaining, source)
+        StartControl(cat, remaining, source, word)
         return
     end
-    state.cat = cat
-    local info = CATEGORY_INFO[cat] or CATEGORY_INFO.unknown
+    state.cat, state.word = cat, word
+    local status = StatusWord(cat, word)
     if banner and banner:IsShown() then
-        banner.title:SetText(string.upper(info.word))
+        banner.title:SetText(string.upper(status))
         if remaining then SetBannerExpiry(remaining) end
     end
     local active, _, solo = Context()
     if not active or solo then return end
     -- A new kind of crowd control: say it again only once the minimum gap has passed.
     if GetTime() - lastSentAt >= db.minGap then
-        local sent, result = Announce("start", cat, remaining)
+        local sent, result = Announce("start", cat, remaining, nil, word)
         if sent then state.announced, state.sentAt = true, GetTime() end
-        SetBannerSub(sent and ("Told your group again (" .. info.word .. ")") or ("Not sent: " .. result))
+        SetBannerSub(sent and ("Told your group again (" .. status .. ")") or ("Not sent: " .. result))
     else
-        Log(old .. " -> " .. info.word .. " (" .. source .. "): within the gap, not repeated")
+        Log(old .. " -> " .. status .. " (" .. source .. "): within the gap, not repeated")
     end
 end
 
@@ -1200,21 +1345,21 @@ end
 
 local lastRemaining
 local function Update()
-    local cat, remaining, source = CurrentControl()
+    local cat, remaining, source, word = CurrentControl()
     if cat and not state then
-        StartControl(cat, remaining, source)
+        StartControl(cat, remaining, source, word)
     elseif cat and state then
         local oldRank = (CATEGORY_INFO[state.cat] or CATEGORY_INFO.unknown).rank
         local newRank = (CATEGORY_INFO[cat] or CATEGORY_INFO.unknown).rank
         if state.ignored and (cat ~= state.cat or (remaining and remaining >= db.minDuration)) then
-            ChainControl(cat, remaining, source) -- restarts: the ignored one was too short
+            ChainControl(cat, remaining, source, word) -- restarts: the ignored one was too short
         elseif cat ~= state.cat and newRank > oldRank then
-            ChainControl(cat, remaining, source)
+            ChainControl(cat, remaining, source, word)
         elseif cat ~= state.cat then
             -- A weaker one is left (say the stun ended but a silence goes on): update quietly.
-            state.cat = cat
+            state.cat, state.word = cat, word
             if banner and banner:IsShown() and not bannerMoving and not state.ignored then
-                banner.title:SetText(string.upper((CATEGORY_INFO[cat] or CATEGORY_INFO.unknown).word))
+                banner.title:SetText(string.upper(StatusWord(cat, word)))
                 if remaining then SetBannerExpiry(remaining) end
             end
         elseif remaining and remaining ~= lastRemaining then
@@ -1229,6 +1374,7 @@ end
 local function OnDeath()
     if deadAnnounced then return end
     deadAnnounced = true
+    hiddenLock = nil
     if state then
         state = nil
         if banner and banner:IsShown() and not bannerMoving then banner:Hide() end
@@ -1333,7 +1479,7 @@ local function CreateOptions()
     channel:SetPoint("TOPLEFT", f, "TOPLEFT", 110, -264)
     Track(channel)
 
-    local TEMPLATE_TIP = "Words in braces are filled in:\n{name} your name\n{status} stunned, feared, silenced...\n{time} how long, like (4s), when known\n\nPress Enter to save, Esc to undo. Clear it to get the default back."
+    local TEMPLATE_TIP = "Words in braces are filled in:\n{name} your name\n{status} stunned, feared, silenced, Holy locked...\n{time} how long, like (4s), when known\n\nPress Enter to save, Esc to undo. Clear it to get the default back."
     local rows = {
         { kind = "start", label = "When CC'd" },
         { kind = "again", label = "Can cast again" },
@@ -1577,6 +1723,10 @@ local function PrintStatus()
     print("  HasFullControl: " .. Mark(type(HasFullControl) == "function" and (full == nil and (f.fullControl or "unknown") or "readable") or "absent") ..
         "   control events: " .. Mark(supports.controlEvents) .. "   seen: " .. Mark(f.controlLostSeen or false))
     print("  \"Can't do that while...\" errors: " .. Mark(supports.uiErrors) .. "   seen: " .. Mark(f.uiErrorSeen or false))
+    local heal = HealSchool()
+    print("  Interrupts: " .. Mark(supports.interrupts) .. "   seen: " .. tostring(f.interruptsSeen or 0) ..
+        "   healing lockouts recognised: " .. tostring(f.lockoutsSeen or 0) ..
+        "   your healing school: " .. Mark(heal and SchoolNames(heal) or "any"))
     local lockFn = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
     print("  Chat lockdown check: " .. Mark(type(lockFn) == "function") .. "   locked now: " .. Mark(ChatLockdown()) ..
         "   ever seen locked: " .. Mark(f.lockdownSeen or false))
@@ -1603,17 +1753,20 @@ local function PrintHelp()
     print("  /healeralert mode auto | always | never - when this character counts as the healer")
     print("  /healeralert test - preview the banner and message (nothing sent)")
     print("  /healeralert test send - really send one sample line")
+    print("  /healeralert test lockout - preview a healing lockout (add send to really send it)")
     print("  /healeralert status - what this client allows and what the addon sees")
     print("  /healeralert log - the last " .. LOG_SIZE .. " decisions")
     print("  /healeralert minimap - show or hide the minimap button")
     print("  /healeralert reset - reset window and banner positions")
 end
 
-local function RunTest(sendIt)
+local function RunTest(sendIt, lockout)
     local active, why = Context()
-    local text = FillTemplate("start", "stun", 4)
+    local cat, left, word = "stun", 4, nil
+    if lockout then cat, left, word = "lockout", 5, LockWord(HealSchool() or SCHOOL_HOLY) end
+    local text = FillTemplate("start", cat, left, word)
     if db.showBanner then
-        ShowBanner("stun", 4, "Test")
+        ShowBanner(cat, left, "Test", word)
         if banner then banner.hideAt = GetTime() + 4 end
         PlayAlertSound()
     end
@@ -1628,7 +1781,7 @@ local function RunTest(sendIt)
         Print("test not sent: " .. tostring(note) .. ".")
         return
     end
-    local sent, result = Announce("start", "stun", 4, true)
+    local sent, result = Announce("start", cat, left, true, word)
     if banner then SetBannerSub(sent and ("Test: " .. result) or ("Test not sent: " .. result)) end
     Print(sent and ("test sent to " .. ChannelName(chatType) .. ".") or ("test not sent: " .. tostring(result) .. "."))
 end
@@ -1659,7 +1812,7 @@ SlashCmdList.HEALERALERT = function(msg)
         RefreshOptions()
         Print("healer mode on this character: " .. arg .. ".")
     elseif cmd == "test" then
-        RunTest(arg == "send")
+        RunTest(arg:find("send", 1, true) ~= nil, arg:find("lock", 1, true) ~= nil)
     elseif cmd == "status" then
         PrintStatus()
     elseif cmd == "log" then
@@ -1714,6 +1867,8 @@ local function Initialize()
     supports.controlEvents = TryRegister("PLAYER_CONTROL_LOST")
     TryRegister("PLAYER_CONTROL_GAINED")
     supports.uiErrors = TryRegister("UI_ERROR_MESSAGE")
+    supports.interrupts = (pcall(eventFrame.RegisterUnitEvent, eventFrame, "UNIT_SPELLCAST_INTERRUPTED", "player"))
+        or TryRegister("UNIT_SPELLCAST_INTERRUPTED")
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST",
         "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "CINEMATIC_START", "CINEMATIC_STOP",
         "PLAY_MOVIE", "STOP_MOVIE", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
@@ -1739,6 +1894,17 @@ local handlers = {
         end
         Fact("locEventsSeen", (db.facts.locEventsSeen or 0) + 1)
         Log("game: loss-of-control event")
+        local n = LocCountNow()
+        locAddedAt, locBaseline = GetTime(), n and math.max(0, n - 1) or nil
+        TryHiddenLock()
+        Update()
+    end,
+    -- Your own cast was interrupted (also by moving or Esc: only counts paired with a loss of control).
+    UNIT_SPELLCAST_INTERRUPTED = function(unit, _, spellID)
+        if IsSecret(unit) or unit ~= "player" then return end
+        Fact("interruptsSeen", (db.facts.interruptsSeen or 0) + 1)
+        interruptAt, interruptSpell = GetTime(), spellID
+        TryHiddenLock()
         Update()
     end,
     LOSS_OF_CONTROL_UPDATE = function(unit)
@@ -1764,6 +1930,7 @@ local handlers = {
     PLAYER_ENTERING_WORLD = function()
         pauseUntil = GetTime() + 3
         state, reported, controlLostSince = nil, nil, nil
+        hiddenLock, interruptAt, locAddedAt = nil, nil, nil
         -- A loading screen ends whatever was going on: never leave an alert behind.
         if banner and banner:IsShown() and not bannerMoving then banner:Hide() end
         if not charDB.hinted then
