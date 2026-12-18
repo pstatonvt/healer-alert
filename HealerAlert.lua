@@ -1,5 +1,6 @@
-local ADDON_NAME = ...
-local ADDON_TITLE = "Healer Alert"
+local ADDON_NAME, ns = ...
+local L = ns.L
+local ADDON_TITLE = L["Healer Alert"]
 
 -- Healer Alert: when you're the healer and lose the ability to cast (stun, fear,
 -- incapacitate, mind control, silence), tell the group in chat.
@@ -46,30 +47,27 @@ local LOC_CATEGORY = {
 }
 local CATEGORY_ORDER = { "stun", "fear", "incap", "charm", "silence", "lockout" }
 local CATEGORY_INFO = {
-    stun = { label = "Stuns", word = "stunned", rank = 5,
-        tip = "Stuns, including Hammer of Justice, War Stomp and knockdowns." },
-    fear = { label = "Fears", word = "feared", rank = 4, tip = "Fears and horrors: you run around out of control." },
-    incap = { label = "Incapacitates", word = "incapacitated", rank = 3,
-        tip = "Polymorph, Sap, Gouge, sleeps and other effects that stop you until they break." },
-    charm = { label = "Mind control", word = "mind-controlled", rank = 6,
-        tip = "Mind control and charms: you fight for the enemy." },
-    silence = { label = "Silences", word = "silenced", rank = 2, tip = "Silences: you can move but can't cast." },
-    lockout = { label = "Healing lockouts", word = "locked out", rank = 0,
-        tip = "An interrupt (Kick, Pummel, Counterspell...) locks the school of the spell you were casting.\n" ..
-            "When that's the school your heals use (Holy for priests and paladins, Nature for druids\n" ..
-            "and shamans), it says so, like \"Holy locked\". A lock on another school, such as a priest's\n" ..
-            "Shadow, is ignored: you can still heal." },
-    unknown = { word = "crowd-controlled", rank = 1 },
+    stun = { label = L["Stuns"], word = L["stunned"], rank = 5,
+        tip = L["Stuns, including Hammer of Justice, War Stomp and knockdowns."] },
+    fear = { label = L["Fears"], word = L["feared"], rank = 4, tip = L["Fears and horrors: you run around out of control."] },
+    incap = { label = L["Incapacitates"], word = L["incapacitated"], rank = 3,
+        tip = L["Polymorph, Sap, Gouge, sleeps and other effects that stop you until they break."] },
+    charm = { label = L["Mind control"], word = L["mind-controlled"], rank = 6,
+        tip = L["Mind control and charms: you fight for the enemy."] },
+    silence = { label = L["Silences"], word = L["silenced"], rank = 2, tip = L["Silences: you can move but can't cast."] },
+    lockout = { label = L["Healing lockouts"], word = L["locked out"], rank = 0,
+        tip = L["An interrupt (Kick, Pummel, Counterspell...) locks the school of the spell you were casting.\nWhen that's the school your heals use (Holy for priests and paladins, Nature for druids\nand shamans), it says so, like \"Holy locked\". A lock on another school, such as a priest's\nShadow, is ignored: you can still heal."] },
+    unknown = { word = L["crowd-controlled"], rank = 1 },
 }
 -- Spell schools (bit flags), named with the game's own words when it has them.
 local SCHOOLS = {
-    { bit = 1, key = "STRING_SCHOOL_PHYSICAL", name = "Physical" },
-    { bit = 2, key = "STRING_SCHOOL_HOLY", name = "Holy" },
-    { bit = 4, key = "STRING_SCHOOL_FIRE", name = "Fire" },
-    { bit = 8, key = "STRING_SCHOOL_NATURE", name = "Nature" },
-    { bit = 16, key = "STRING_SCHOOL_FROST", name = "Frost" },
-    { bit = 32, key = "STRING_SCHOOL_SHADOW", name = "Shadow" },
-    { bit = 64, key = "STRING_SCHOOL_ARCANE", name = "Arcane" },
+    { bit = 1, key = "STRING_SCHOOL_PHYSICAL", name = L["Physical"] },
+    { bit = 2, key = "STRING_SCHOOL_HOLY", name = L["Holy"] },
+    { bit = 4, key = "STRING_SCHOOL_FIRE", name = L["Fire"] },
+    { bit = 8, key = "STRING_SCHOOL_NATURE", name = L["Nature"] },
+    { bit = 16, key = "STRING_SCHOOL_FROST", name = L["Frost"] },
+    { bit = 32, key = "STRING_SCHOOL_SHADOW", name = L["Shadow"] },
+    { bit = 64, key = "STRING_SCHOOL_ARCANE", name = L["Arcane"] },
 }
 local SCHOOL_HOLY, SCHOOL_NATURE, SCHOOL_SHADOW, SCHOOL_ARCANE = 2, 8, 32, 64
 -- The school each healing class heals with: a lock on it means no heals until it ends.
@@ -82,6 +80,10 @@ local OFF_SCHOOL_SPELLS = {
     ["Mind Soothe"] = SCHOOL_SHADOW, ["Mind Vision"] = SCHOOL_SHADOW, ["Mana Burn"] = SCHOOL_ARCANE,
     ["Starfire"] = SCHOOL_ARCANE,
 }
+-- The client returns localized names for interrupted spells, including ranked variants.
+for english, localized in pairs(ns.spellNames) do
+    OFF_SCHOOL_SPELLS[localized] = OFF_SCHOOL_SPELLS[english]
+end
 -- The game's own "Can't do that while ..." errors, a late backup when loss of control can't be read.
 local UI_ERROR_CATEGORY = {
     SPELL_FAILED_SILENCED = "silence", SPELL_FAILED_STUNNED = "stun", SPELL_FAILED_CONFUSED = "incap",
@@ -89,25 +91,26 @@ local UI_ERROR_CATEGORY = {
 }
 
 local CHANNEL_CHOICES = {
-    { label = "Say", value = "say", tooltip = "/say: everyone nearby sees it, also as a speech bubble.\nOutdoors the game only allows /say from a key press, so it goes to group chat there." },
-    { label = "Yell", value = "yell", tooltip = "/yell: a wider area than /say.\nOutdoors it goes to group chat instead, like /say." },
-    { label = "Group", value = "group", tooltip = "Party, raid or instance chat, whichever your group uses." },
-    { label = "Off", value = "off", tooltip = "Nothing in chat: only the on-screen alert." },
+    { label = L["Say"], value = "say", tooltip = L["/say: everyone nearby sees it, also as a speech bubble.\nOutdoors the game only allows /say from a key press, so it goes to group chat there."] },
+    { label = L["Yell"], value = "yell", tooltip = L["/yell: a wider area than /say.\nOutdoors it goes to group chat instead, like /say."] },
+    { label = L["Group"], value = "group", tooltip = L["Party, raid or instance chat, whichever your group uses."] },
+    { label = L["Off"], value = "off", tooltip = L["Nothing in chat: only the on-screen alert."] },
 }
 local MODE_CHOICES = {
-    { label = "Auto", value = "auto", tooltip = "You count as the healer when your group role is Healer.\nWith no group role, Role Lock's role is used (if you have Role Lock)." },
-    { label = "Always", value = "always", tooltip = "Always treat this character as the healer." },
-    { label = "Never", value = "never", tooltip = "Never treat this character as the healer." },
+    { label = L["Auto"], value = "auto", tooltip = L["You count as the healer when your group role is Healer.\nWith no group role, Role Lock's role is used (if you have Role Lock)."] },
+    { label = L["Always"], value = "always", tooltip = L["Always treat this character as the healer."] },
+    { label = L["Never"], value = "never", tooltip = L["Never treat this character as the healer."] },
 }
 
 -------------------------------------------------------------------------------
 -- Saved variables
 -------------------------------------------------------------------------------
-local DEFAULT_TEMPLATES = {
+local EN_TEMPLATES = {
     start = "{name} is {status}, unable to cast {time}",
     again = "{name} can cast again",
     death = "{name} has died, no more heals",
 }
+local DEFAULT_TEMPLATES = ns.isCN and ns.templates or EN_TEMPLATES
 
 -- Account-wide: HealerAlertDB
 local DEFAULTS = {
@@ -163,12 +166,28 @@ local function SanitizeBoolTable(t, defaults)
     return t
 end
 
+local function Utf8Cut(s, n)
+    if #s <= n then return s end
+    s = s:sub(1, n)
+    local i = #s
+    while i > 0 do
+        local b = s:byte(i)
+        if b < 0x80 then break end
+        if b >= 0xC0 then
+            local need = (b >= 0xF0 and 4) or (b >= 0xE0 and 3) or 2
+            if #s - i + 1 < need then s = s:sub(1, i - 1) end
+            break
+        end
+        i = i - 1
+    end
+    return s
+end
+
 local function CleanTemplate(s)
     if type(s) ~= "string" then return nil end
     s = s:gsub("|", ""):gsub("[\r\n\t]", " "):gsub("^%s+", ""):gsub("%s+$", "")
     if s == "" then return nil end
-    if #s > TEMPLATE_MAX then s = s:sub(1, TEMPLATE_MAX) end
-    return s
+    return Utf8Cut(s, TEMPLATE_MAX)
 end
 
 local function SanitizeDB(d)
@@ -185,7 +204,10 @@ local function SanitizeDB(d)
     d.where = SanitizeBoolTable(d.where, DEFAULTS.where)
     if type(d.templates) ~= "table" then d.templates = {} end
     for k, v in pairs(DEFAULT_TEMPLATES) do
-        d.templates[k] = CleanTemplate(d.templates[k]) or v
+        -- Follow the client locale only for stock messages. Keep player edits per slot.
+        local saved = d.templates[k]
+        if saved == EN_TEMPLATES[k] or saved == ns.templates[k] then saved = nil end
+        d.templates[k] = CleanTemplate(saved) or v
     end
     for k in pairs(d.templates) do
         if not DEFAULT_TEMPLATES[k] then d.templates[k] = nil end
@@ -196,7 +218,7 @@ local function SanitizeDB(d)
     local log = {}
     if type(d.log) == "table" then
         for _, line in ipairs(d.log) do
-            if type(line) == "string" then log[#log + 1] = line:sub(1, 200) end
+            if type(line) == "string" then log[#log + 1] = Utf8Cut(line, 200) end
         end
     end
     while #log > LOG_SIZE do table.remove(log, 1) end
@@ -206,7 +228,7 @@ local function SanitizeDB(d)
         for k, v in pairs(d.facts) do
             local t = type(v)
             if type(k) == "string" and (t == "string" or t == "boolean" or (t == "number" and IsNumber(v))) then
-                facts[k] = (t == "string") and v:sub(1, 200) or v
+                facts[k] = (t == "string") and Utf8Cut(v, 200) or v
             end
         end
     end
@@ -242,7 +264,7 @@ local reportedErrors = 0
 local function ReportError(err)
     if reportedErrors >= 3 then return end
     reportedErrors = reportedErrors + 1
-    Print("error (please report it): " .. tostring(err))
+    Print(L["error (please report it): "] .. tostring(err))
 end
 
 local function Safe(fn, ...)
@@ -262,7 +284,7 @@ end
 -- One line per decision, kept in saved variables so a session can be checked afterwards.
 local function Log(text)
     if not db then return end
-    db.log[#db.log + 1] = Stamp() .. " " .. text
+    db.log[#db.log + 1] = Utf8Cut(Stamp() .. " " .. text, 200)
     while #db.log > LOG_SIZE do table.remove(db.log, 1) end
 end
 
@@ -355,13 +377,13 @@ local function SchoolNames(mask)
         end
     end
     if #names == 0 or #names > 2 then return nil end
-    return table.concat(names, " and ")
+    return table.concat(names, L[" and "])
 end
 
 -- "Holy locked", or nil when the school can't be named.
 local function LockWord(mask)
     local names = SchoolNames(mask)
-    return names and (names .. " locked") or nil
+    return names and (names .. L[" locked"]) or nil
 end
 
 -- A spell's name from its ID, or nil when it can't be read.
@@ -384,7 +406,7 @@ local LE_HOME = LE_PARTY_CATEGORY_HOME or 1
 -------------------------------------------------------------------------------
 -- Am I the healer, and should the addon speak here?
 -------------------------------------------------------------------------------
-local ROLE_LABEL = { HEALER = "Healer", TANK = "Tank", DAMAGER = "Damage" }
+local ROLE_LABEL = { HEALER = L["Healer"], TANK = L["Tank"], DAMAGER = L["Damage"] }
 
 local function GroupRole()
     if not UnitGroupRolesAssigned then return nil end
@@ -403,47 +425,47 @@ end
 
 -- true/false plus a short reason.
 local function IsHealer()
-    if charDB.mode == "always" then return true, "healer mode Always" end
-    if charDB.mode == "never" then return false, "healer mode is Never" end
+    if charDB.mode == "always" then return true, L["healer mode Always"] end
+    if charDB.mode == "never" then return false, L["healer mode is Never"] end
     local g = InGroup() and GroupRole() or nil
-    if g == "HEALER" then return true, "group role Healer" end
-    if g then return false, "your group role is " .. ROLE_LABEL[g] end
+    if g == "HEALER" then return true, L["group role Healer"] end
+    if g then return false, L["your group role is "] .. ROLE_LABEL[g] end
     local rl = RoleLockRole()
-    if rl == "HEALER" then return true, "Role Lock role Healer" end
-    if rl then return false, "your Role Lock role is " .. ROLE_LABEL[rl] end
-    return false, "no healer role set (group role or Role Lock)"
+    if rl == "HEALER" then return true, L["Role Lock role Healer"] end
+    if rl then return false, L["your Role Lock role is "] .. ROLE_LABEL[rl] end
+    return false, L["no healer role set (group role or Role Lock)"]
 end
 
 -- active, reason, solo
 local function Context()
-    if not charDB.enabled then return false, "turned off on this character", false end
+    if not charDB.enabled then return false, L["turned off on this character"], false end
     local healer, why = IsHealer()
     if not healer then return false, why, false end
     if not InGroup() then
-        if db.where.solo then return true, "solo: on-screen alert only", true end
-        return false, "solo", false
+        if db.where.solo then return true, L["solo: on-screen alert only"], true end
+        return false, L["solo"], false
     end
     local inside, kind = InInstance()
     if inside then
         if kind == "raid" then
-            if db.where.raid then return true, "healer in a raid", false end
-            return false, "raids are turned off", false
+            if db.where.raid then return true, L["healer in a raid"], false end
+            return false, L["raids are turned off"], false
         elseif kind == "pvp" or kind == "arena" then
-            if db.where.pvp then return true, "healer in PvP", false end
-            return false, "battlegrounds and arenas are turned off", false
+            if db.where.pvp then return true, L["healer in PvP"], false end
+            return false, L["battlegrounds and arenas are turned off"], false
         end
-        if db.where.dungeon then return true, "healer in a dungeon", false end
-        return false, "dungeons are turned off", false
+        if db.where.dungeon then return true, L["healer in a dungeon"], false end
+        return false, L["dungeons are turned off"], false
     end
-    if db.where.outdoors then return true, "healer in a group outdoors", false end
-    return false, "outdoor groups are turned off", false
+    if db.where.outdoors then return true, L["healer in a group outdoors"], false end
+    return false, L["outdoor groups are turned off"], false
 end
 
 -------------------------------------------------------------------------------
 -- Chat channel and sending
 -------------------------------------------------------------------------------
-local CHANNEL_LABEL = { SAY = "/say", YELL = "/yell", PARTY = "party chat", RAID = "raid chat",
-    INSTANCE_CHAT = "instance chat" }
+local CHANNEL_LABEL = { SAY = L["/say"], YELL = L["/yell"], PARTY = L["party chat"], RAID = L["raid chat"],
+    INSTANCE_CHAT = L["instance chat"] }
 local blockedThisSession = {} -- chat types the game blocked for us; skipped until /reload
 
 local function GroupChannel()
@@ -456,21 +478,21 @@ end
 -- chatType or nil, plus a note on why.
 local function ResolveChannel()
     local ch = db.channel
-    if ch == "off" then return nil, "chat is set to Off" end
+    if ch == "off" then return nil, L["chat is set to Off"] end
     local note
     if ch == "say" or ch == "yell" then
         local want = (ch == "say") and "SAY" or "YELL"
         if blockedThisSession[want] then
-            note = CHANNEL_LABEL[want] .. " was blocked earlier, so group chat"
+            note = CHANNEL_LABEL[want] .. L[" was blocked earlier, so group chat"]
         elseif not InInstance() then
-            note = "outdoors, so group chat"
+            note = L["outdoors, so group chat"]
         else
             return want
         end
     end
     local g = GroupChannel()
-    if not g then return nil, "not in a group" end
-    if blockedThisSession[g] then return nil, CHANNEL_LABEL[g] .. " was blocked earlier this session" end
+    if not g then return nil, L["not in a group"] end
+    if blockedThisSession[g] then return nil, CHANNEL_LABEL[g] .. L[" was blocked earlier this session"] end
     return g, note
 end
 
@@ -485,26 +507,9 @@ local function ChatLockdown()
     return v and true or false
 end
 
-local function Utf8Cut(s, n)
-    if #s <= n then return s end
-    s = s:sub(1, n)
-    local i = #s
-    while i > 0 do
-        local b = s:byte(i)
-        if b < 0x80 then break end
-        if b >= 0xC0 then
-            local need = (b >= 0xF0 and 4) or (b >= 0xE0 and 3) or 2
-            if #s - i + 1 < need then s = s:sub(1, i - 1) end
-            break
-        end
-        i = i - 1
-    end
-    return s
-end
-
 local function TimeText(remaining)
     if not db.includeTime or not IsNumber(remaining) or remaining < 1 then return "" end
-    return "(" .. math.floor(remaining + 0.95) .. "s)"
+    return L["("] .. math.floor(remaining + 0.95) .. L["s)"]
 end
 
 local function Escape(s) return (s:gsub("%%", "%%%%")) end
@@ -516,7 +521,7 @@ end
 
 local function FillTemplate(kind, cat, remaining, word)
     local t = db.templates[kind] or DEFAULT_TEMPLATES[kind]
-    local s = t:gsub("{name}", Escape(PlayerName() or "The healer"))
+    local s = t:gsub("{name}", Escape(PlayerName() or L["The healer"]))
     s = s:gsub("{status}", Escape(StatusWord(cat, word)))
     s = s:gsub("{time}", Escape(TimeText(remaining)))
     s = s:gsub("|", ""):gsub("%s+", " "):gsub("%(%s*%)", ""):gsub("%s+([,%.!?%)])", "%1")
@@ -539,7 +544,7 @@ end
 
 local function SendLine(text, chatType)
     local fn = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-    if type(fn) ~= "function" then return false, "no SendChatMessage" end
+    if type(fn) ~= "function" then return false, L["no SendChatMessage"] end
     local ok, err = pcall(fn, text, chatType)
     if not ok then return false, tostring(err) end
     return true
@@ -755,6 +760,7 @@ local function CreateInput(parent, w, getter, setter, tooltip)
     e:SetTextColor(TEXT_MAIN[1], TEXT_MAIN[2], TEXT_MAIN[3])
     e:SetTextInsets(6, 6, 0, 0)
     e:SetMaxLetters(TEMPLATE_MAX)
+    if e.SetMaxBytes then e:SetMaxBytes(TEMPLATE_MAX) end
     local _, border = AddBackdrop(e, INPUT_BG, WIDGET_BORDER)
     local function Commit(self)
         setter(self:GetText() or "")
@@ -900,7 +906,7 @@ local function CreateBanner()
     local close = CreateFlatButton(f, "X", 16, 16)
     close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -5)
     close.hoverColor = DANGER
-    close.tooltip = "Hide this alert"
+    close.tooltip = L["Hide this alert"]
     close:SetScript("OnClick", function()
         if bannerMoving then return end
         f:Hide()
@@ -966,7 +972,7 @@ end
 
 local function EndBanner()
     if not banner or not banner:IsShown() or bannerMoving then return end
-    banner.title:SetText("YOU CAN CAST")
+    banner.title:SetText(L["YOU CAN CAST"])
     banner.title:SetTextColor(GOOD[1], GOOD[2], GOOD[3])
     banner.expires = nil
     banner.timer:SetText("")
@@ -980,11 +986,11 @@ local function SetBannerMoving(on)
     bannerMoving = on and true or false
     banner:EnableMouse(bannerMoving)
     if bannerMoving then
-        banner.title:SetText("STUNNED")
+        banner.title:SetText(L["STUNNED"])
         banner.title:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
         banner.timer:SetText("4.0")
         banner.expires, banner.hideAt = nil, nil
-        banner.sub:SetText("Drag me, then click Done in the options.")
+        banner.sub:SetText(L["Drag me, then click Done in the options."])
         banner:Show()
     else
         banner:Hide()
@@ -1080,7 +1086,7 @@ local function ReadLossOfControl()
         end
     end
     if typeState then
-        Fact(InCombat() and "locCombat" or "locOutOfCombat", "type " .. typeState .. ", time " .. (timeState or "?"))
+        Fact(InCombat() and "locCombat" or "locOutOfCombat", L["type "] .. L[typeState] .. L[", time "] .. L[timeState or "?"])
     end
     return list, "ok", n
 end
@@ -1107,13 +1113,13 @@ local function TryHiddenLock()
     local heal = HealSchool()
     local school = (spell and OFF_SCHOOL_SPELLS[spell]) or heal
     if heal and school and not HasBit(school, heal) then
-        Log((LockWord(school) or "locked out") .. " (" .. spell .. " interrupted): you can still heal, ignored")
+        Log((LockWord(school) or L["locked out"]) .. " (" .. spell .. L[" interrupted): you can still heal, ignored"])
         return
     end
     hiddenLock = { word = school and LockWord(school) or nil, start = now, baseline = baseline,
         untilTime = now + (baseline and LOCK_MAX or LOCK_GUESS) }
     Fact("lockoutsSeen", (db.facts.lockoutsSeen or 0) + 1)
-    Log("interrupted with a loss of control: " .. (hiddenLock.word or "locked out") ..
+    Log(L["interrupted with a loss of control: "] .. (hiddenLock.word or L["locked out"]) ..
         (spell and (" (" .. spell .. ")") or ""))
 end
 
@@ -1183,7 +1189,7 @@ local function CurrentControl()
             end
         end
     end
-    if best then return best, bestLeft, "loss of control", bestWord end
+    if best then return best, bestLeft, L["loss of control"], bestWord end
 
     local now = GetTime()
     -- In combat this client hides the type, so a hidden loss of control alone could be a root
@@ -1207,20 +1213,20 @@ local function CurrentControl()
             if not controlFlagStuck then
                 controlFlagStuck = true
                 Fact("controlFlagStuck", Stamp())
-                Log("control flag still off after " .. CONTROL_LOST_MAX .. "s with no loss-of-control data: ignoring it")
+                Log(L["control flag still off after "] .. CONTROL_LOST_MAX .. L["s with no loss-of-control data: ignoring it"])
             end
         -- A blip of lost control (a knockback, a cutscene starting) shouldn't count.
         elseif AnyHardCategory() and (sawUnknown or now - controlLostSince >= 0.15) then
-            return "unknown", nil, sawUnknown and "loss of control" or "control lost"
+            return "unknown", nil, sawUnknown and L["loss of control"] or L["control lost"]
         end
     elseif full ~= false then
         controlLostSince, controlFlagStuck = nil, false
     end
     if reported and now < reported.untilTime and db.cats[reported.cat] then
-        return reported.cat, nil, "game error"
+        return reported.cat, nil, L["game error"]
     end
     local lockWord = HiddenLockActive(now, full == false and not controlFlagStuck, count)
-    if lockWord and db.cats.lockout then return "lockout", nil, "interrupt", lockWord end
+    if lockWord and db.cats.lockout then return "lockout", nil, L["interrupt"], lockWord end
     return nil
 end
 
@@ -1238,35 +1244,35 @@ local function Announce(kind, cat, remaining, force, word)
     local now = GetTime()
     local chatType, note = ResolveChannel()
     if not chatType then
-        Log(kind .. " not sent: " .. note .. " | " .. text)
+        Log(L[kind] .. L[" not sent: "] .. note .. " | " .. text)
         return false, note
     end
     if not force then
         if kind == "start" and now - lastSentAt < db.minGap then
-            Log(kind .. " not sent: under " .. db.minGap .. "s since the last message")
-            return false, "too soon after the last message"
+            Log(L[kind] .. L[" not sent: under "] .. db.minGap .. L["s since the last message"])
+            return false, L["too soon after the last message"]
         end
         if RecentSends() >= MAX_PER_MINUTE then
-            Log(kind .. " not sent: " .. MAX_PER_MINUTE .. " messages in the last minute")
-            return false, "too many messages this minute"
+            Log(L[kind] .. L[" not sent: "] .. MAX_PER_MINUTE .. L[" messages in the last minute"])
+            return false, L["too many messages this minute"]
         end
     end
     if ChatLockdown() then
-        Log(kind .. " blocked: chat lockdown (boss fight or Mythic+) | " .. text)
-        Fact("lastSend", Stamp() .. " blocked by chat lockdown")
-        return false, "chat blocked during boss fight"
+        Log(L[kind] .. L[" blocked: chat lockdown (boss fight or Mythic+) | "] .. text)
+        Fact("lastSend", Stamp() .. L[" blocked by chat lockdown"])
+        return false, L["chat blocked during boss fight"]
     end
     local ok, err = SendLine(text, chatType)
     if not ok then
-        Log(kind .. " failed in " .. ChannelName(chatType) .. ": " .. tostring(err))
-        Fact("lastSend", Stamp() .. " " .. chatType .. " error: " .. tostring(err))
-        return false, "chat error"
+        Log(L[kind] .. L[" failed in "] .. ChannelName(chatType) .. ": " .. tostring(err))
+        Fact("lastSend", Stamp() .. " " .. L[chatType] .. L[" error: "] .. tostring(err))
+        return false, L["chat error"]
     end
     lastSentAt = now
     sendTimes[#sendTimes + 1] = now
-    Log(kind .. " sent to " .. ChannelName(chatType) .. (note and (" (" .. note .. ")") or "") .. " | " .. text)
-    Fact("lastSend", Stamp() .. " " .. chatType .. " sent")
-    return true, "told group in " .. ChannelName(chatType)
+    Log(L[kind] .. L[" sent to "] .. ChannelName(chatType) .. (note and (" (" .. note .. ")") or "") .. " | " .. text)
+    Fact("lastSend", Stamp() .. " " .. L[chatType] .. L[" sent"])
+    return true, L["told group in "] .. ChannelName(chatType), chatType
 end
 
 local UpdateMinimapButton -- defined below
@@ -1274,13 +1280,13 @@ local UpdateMinimapButton -- defined below
 local function StartControl(cat, remaining, source, word)
     state = { cat = cat, word = word, start = GetTime(), announced = false }
     local active, why, solo = Context()
-    local what = StatusWord(cat, word) .. (remaining and string.format(" %.1fs", remaining) or "") .. " (" .. source .. ")"
+    local what = StatusWord(cat, word) .. (remaining and string.format(L[" %.1fs"], remaining) or "") .. " (" .. source .. ")"
     if not active then
-        Log(what .. ": not announced, " .. why)
+        Log(what .. L[": not announced, "] .. why)
         return
     end
     if remaining and remaining < db.minDuration then
-        Log(what .. ": shorter than " .. db.minDuration .. "s, ignored")
+        Log(what .. L[": shorter than "] .. db.minDuration .. L["s, ignored"])
         state.ignored = true
         return
     end
@@ -1289,15 +1295,15 @@ local function StartControl(cat, remaining, source, word)
         PlayAlertSound()
     end
     if solo then
-        Log(what .. ": solo, on-screen only")
-        SetBannerSub("Solo: nothing sent to chat")
+        Log(what .. L[": solo, on-screen only"])
+        SetBannerSub(L["Solo: nothing sent to chat"])
         return
     end
-    local sent, result = Announce("start", cat, remaining, nil, word)
+    local sent, result, chatType = Announce("start", cat, remaining, nil, word)
     state.announced = sent
     if sent then state.sentAt = GetTime() end
-    SetBannerSub(sent and ("Told your group (" .. string.gsub(result, "^told group in ", "") .. ")") or ("Not sent: " .. result))
-    Log(what .. (sent and ": announced" or ": not sent"))
+    SetBannerSub(sent and (L["Told your group ("] .. ChannelName(chatType) .. ")") or (L["Not sent: "] .. result))
+    Log(what .. (sent and L[": announced"] or L[": not sent"]))
 end
 
 local function ChainControl(cat, remaining, source, word)
@@ -1320,9 +1326,9 @@ local function ChainControl(cat, remaining, source, word)
     if GetTime() - lastSentAt >= db.minGap then
         local sent, result = Announce("start", cat, remaining, nil, word)
         if sent then state.announced, state.sentAt = true, GetTime() end
-        SetBannerSub(sent and ("Told your group again (" .. status .. ")") or ("Not sent: " .. result))
+        SetBannerSub(sent and (L["Told your group again ("] .. status .. ")") or (L["Not sent: "] .. result))
     else
-        Log(old .. " -> " .. status .. " (" .. source .. "): within the gap, not repeated")
+        Log(old .. " -> " .. status .. " (" .. source .. L["): within the gap, not repeated"])
     end
 end
 
@@ -1331,7 +1337,7 @@ local function EndControl()
     state = nil
     if not s then return end
     local lasted = GetTime() - s.start
-    Log("control ended after " .. string.format("%.1f", lasted) .. "s")
+    Log(L["control ended after "] .. string.format("%.1f", lasted) .. L["s"])
     EndBanner()
     -- Not when control "ended" because you died, zoned or boarded a flight path.
     if PausedReason() then return end
@@ -1382,7 +1388,7 @@ local function OnDeath()
     if not db.deathEnabled then return end
     local active, why, solo = Context()
     if not active then
-        Log("died: not announced, " .. why)
+        Log(L["died: not announced, "] .. why)
         return
     end
     if solo then return end
@@ -1395,14 +1401,14 @@ end
 local options
 
 local function ActiveText()
-    if not charDB.enabled then return "|cff8f8f99Off on this character.|r" end
+    if not charDB.enabled then return L["|cff8f8f99Off on this character.|r"] end
     local active, why = Context()
     if active then
         local chatType, note = ResolveChannel()
-        local where = chatType and ChannelName(chatType) or ("on-screen only: " .. (note or ""))
-        return "|cff52dc6bActive|r: " .. why .. ", " .. where
+        local where = chatType and ChannelName(chatType) or (L["on-screen only: "] .. (note or ""))
+        return L["|cff52dc6bActive|r: "] .. why .. L[", "] .. where
     end
-    return "|cff8f8f99Waiting|r: " .. why
+    return L["|cff8f8f99Waiting|r: "] .. why
 end
 
 local function SampleLine(kind)
@@ -1412,7 +1418,7 @@ end
 local function CreateOptions()
     local version = GetVersion()
     local f = CreateWindow("HealerAlertOptions", 460, 600, "optionsPosition", 30,
-        "Options" .. (version and ("   v" .. version) or ""))
+        L["Options"] .. (version and ("   v" .. version) or ""))
     local controls = {}
     local function Track(c) controls[#controls + 1] = c; return c end
 
@@ -1435,11 +1441,11 @@ local function CreateOptions()
     end
 
     -- This character
-    f.charHeader = CreateSectionHeader(f, "This character", -46)
-    AddCheck("Announce on this character", function() return charDB.enabled end,
+    f.charHeader = CreateSectionHeader(f, L["This character"], -46)
+    AddCheck(L["Announce on this character"], function() return charDB.enabled end,
         function(v) charDB.enabled = v; if UpdateMinimapButton then UpdateMinimapButton() end end, 16, -64,
-        "Turn Healer Alert on or off for this character only.\nRight-clicking the minimap button does the same.")
-    Label("Healer", 246, -66)
+        L["Turn Healer Alert on or off for this character only.\nRight-clicking the minimap button does the same."])
+    Label(L["Healer"], 246, -66)
     local mode = CreateSegmented(f, MODE_CHOICES, function() return charDB.mode end,
         function(v) charDB.mode = v; RefreshOptions() end, 54)
     mode:SetPoint("TOPLEFT", f, "TOPLEFT", 284, -62)
@@ -1447,43 +1453,44 @@ local function CreateOptions()
     f.activeText = CreateText(f, 10, TEXT_DIM)
     f.activeText:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -88)
     f.activeText:SetPoint("RIGHT", f, "RIGHT", -16, 0)
+    f.activeText:SetWordWrap(false)
 
     -- Where
-    CreateSectionHeader(f, "Where", -110)
+    CreateSectionHeader(f, L["Where"], -110)
     local function WhereCheck(label, key, x, y, tooltip)
         return AddCheck(label, function() return db.where[key] end, function(v) db.where[key] = v end, x, y, tooltip)
     end
-    WhereCheck("Dungeons", "dungeon", 16, -128, "Announce in dungeons.")
-    WhereCheck("Raids", "raid", 136, -128, "Announce in raids.")
-    WhereCheck("Outdoors in a group", "outdoors", 246, -128,
-        "Announce in a group outside instances.\nThe game only allows /say and /yell from a key press outdoors, so these go to party or raid chat.")
-    WhereCheck("Battlegrounds and arenas", "pvp", 16, -150,
-        "Off by default: /say and /yell are heard by nearby enemies too.")
-    WhereCheck("Solo: on-screen alert only", "solo", 246, -150,
-        "When you're not in a group, show the on-screen alert. Nothing is sent to chat.")
+    WhereCheck(L["Dungeons"], "dungeon", 16, -128, L["Announce in dungeons."])
+    WhereCheck(L["Raids"], "raid", 136, -128, L["Announce in raids."])
+    WhereCheck(L["Outdoors in a group"], "outdoors", 246, -128,
+        L["Announce in a group outside instances.\nThe game only allows /say and /yell from a key press outdoors, so these go to party or raid chat."])
+    WhereCheck(L["Battlegrounds and arenas"], "pvp", 16, -150,
+        L["Off by default: /say and /yell are heard by nearby enemies too."])
+    WhereCheck(L["Solo: on-screen alert only"], "solo", 246, -150,
+        L["When you're not in a group, show the on-screen alert. Nothing is sent to chat."])
 
     -- What counts
-    CreateSectionHeader(f, "What counts as unable to cast", -178)
+    CreateSectionHeader(f, L["What counts as unable to cast"], -178)
     for i, cat in ipairs(CATEGORY_ORDER) do
         local info = CATEGORY_INFO[cat]
         local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
         AddCheck(info.label, function() return db.cats[cat] end, function(v) db.cats[cat] = v end,
-            16 + col * 140, -196 - row * 22, info.tip .. "\nAnnounced as \"" .. info.word .. "\".")
+            16 + col * 140, -196 - row * 22, info.tip .. L["\nAnnounced as \""] .. info.word .. L["\"."])
     end
 
     -- Message
-    CreateSectionHeader(f, "Message", -246)
-    Label("Channel", 16, -268)
+    CreateSectionHeader(f, L["Message"], -246)
+    Label(L["Channel"], 16, -268)
     local channel = CreateSegmented(f, CHANNEL_CHOICES, function() return db.channel end,
         function(v) db.channel = v; RefreshOptions() end, 58)
     channel:SetPoint("TOPLEFT", f, "TOPLEFT", 110, -264)
     Track(channel)
 
-    local TEMPLATE_TIP = "Words in braces are filled in:\n{name} your name\n{status} stunned, feared, silenced, Holy locked...\n{time} how long, like (4s), when known\n\nPress Enter to save, Esc to undo. Clear it to get the default back."
+    local TEMPLATE_TIP = L["Words in braces are filled in:\n{name} your name\n{status} stunned, feared, silenced, Holy locked...\n{time} how long, like (4s), when known\n\nPress Enter to save, Esc to undo. Clear it to get the default back."]
     local rows = {
-        { kind = "start", label = "When CC'd" },
-        { kind = "again", label = "Can cast again" },
-        { kind = "death", label = "When I die" },
+        { kind = "start", label = L["When CC'd"] },
+        { kind = "again", label = L["Can cast again"] },
+        { kind = "death", label = L["When I die"] },
     }
     for i, r in ipairs(rows) do
         local y = -294 - (i - 1) * 26
@@ -1496,65 +1503,66 @@ local function CreateOptions()
         f["input_" .. r.kind] = input
         Track(input)
     end
-    DbCheck("Include how long", "includeTime", 16, -374,
-        "Add the time left, like (4s), when the game tells us.\nIn combat this client may hide it; then it's left out.")
-    DbCheck("Say when I can cast again", "againEnabled", 146, -374,
-        "After an announced crowd control ends, send the \"Can cast again\" line.\nOnly when it lasted at least 2 seconds.")
-    DbCheck("Say when I die", "deathEnabled", 330, -374, "Send the \"When I die\" line when you die as the healer.")
+    DbCheck(L["Include how long"], "includeTime", 16, -374,
+        L["Add the time left, like (4s), when the game tells us.\nIn combat this client may hide it; then it's left out."])
+    DbCheck(L["Say when I can cast again"], "againEnabled", 146, -374,
+        L["After an announced crowd control ends, send the \"Can cast again\" line.\nOnly when it lasted at least 2 seconds."])
+    DbCheck(L["Say when I die"], "deathEnabled", 330, -374, L["Send the \"When I die\" line when you die as the healer."])
     f.preview = CreateText(f, 10, TEXT_DIM)
     f.preview:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -398)
     f.preview:SetPoint("RIGHT", f, "RIGHT", -16, 0)
+    f.preview:SetWordWrap(false) -- Long custom messages remain available via the preview button.
 
     -- Spam control
-    CreateSectionHeader(f, "Spam control", -424)
-    local gap = CreateSlider(f, "Time between messages", 3, 30, 1, function(v) return v .. " s" end,
+    CreateSectionHeader(f, L["Spam control"], -424)
+    local gap = CreateSlider(f, L["Time between messages"], 3, 30, 1, function(v) return v .. L[" s"] end,
         function() return db.minGap end, function(v) db.minGap = v end,
-        "A new crowd control is announced only when at least this long has passed since the last message.")
+        L["A new crowd control is announced only when at least this long has passed since the last message."])
     gap:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -442)
     Track(gap)
-    local short = CreateSlider(f, "Ignore shorter than", 0, 5, 0.5,
-        function(v) return v == 0 and "off" or (string.format("%.1f", v) .. " s") end,
+    local short = CreateSlider(f, L["Ignore shorter than"], 0, 5, 0.5,
+        function(v) return v == 0 and L["off"] or (string.format("%.1f", v) .. L[" s"]) end,
         function() return db.minDuration end, function(v) db.minDuration = v end,
-        "Skip very short stuns.\nOnly works when the game tells us how long it lasts.")
+        L["Skip very short stuns.\nOnly works when the game tells us how long it lasts."])
     short:SetPoint("TOPLEFT", f, "TOPLEFT", 248, -442)
     Track(short)
 
     -- On screen
-    CreateSectionHeader(f, "On screen", -492)
-    DbCheck("Alert banner", "showBanner", 16, -510,
-        "Show a banner when you're crowd-controlled, with the time left and whether your group was told.")
-    DbCheck("Sound", "playSound", 136, -510, "Play the raid warning sound with the banner.")
-    DbCheck("Minimap button", "showMinimap", 246, -510,
-        "Show the Healer Alert button on the minimap.\nYou can also type /healeralert minimap.",
+    CreateSectionHeader(f, L["On screen"], -492)
+    DbCheck(L["Alert banner"], "showBanner", 16, -510,
+        L["Show a banner when you're crowd-controlled, with the time left and whether your group was told."])
+    DbCheck(L["Sound"], "playSound", 136, -510, L["Play the raid warning sound with the banner."])
+    DbCheck(L["Minimap button"], "showMinimap", 246, -510,
+        L["Show the Healer Alert button on the minimap.\nYou can also type /healeralert minimap."],
         function() UpdateMinimapButton() end)
 
-    local move = CreateFlatButton(f, "Move banner", 100, 22)
+    local move = CreateFlatButton(f, L["Move banner"], 100, 22)
     move:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -540)
-    move.tooltip = "Show the banner so you can drag it where you want it."
+    move.tooltip = L["Show the banner so you can drag it where you want it."]
     move:SetScript("OnClick", function() SetBannerMoving(not bannerMoving) end)
     f.moveButton = move
-    local preview = CreateFlatButton(f, "Preview", 80, 22)
+    local preview = CreateFlatButton(f, L["Preview"], 80, 22)
     preview:SetPoint("LEFT", move, "RIGHT", 8, 0)
-    preview.tooltip = "Show the banner and print the message in your chat only. Nothing is sent."
+    preview.tooltip = L["Show the banner and print the message in your chat only. Nothing is sent."]
     preview:SetScript("OnClick", function() SlashCmdList.HEALERALERT("test") end)
-    local send = CreateFlatButton(f, "Send test", 90, 22)
+    local send = CreateFlatButton(f, L["Send test"], 90, 22)
     send:SetPoint("LEFT", preview, "RIGHT", 8, 0)
-    send.tooltip = "Really send one sample line to your channel, to check it works here.\nUses the same channel rules as a real alert."
+    send.tooltip = L["Really send one sample line to your channel, to check it works here.\nUses the same channel rules as a real alert."]
     send:SetScript("OnClick", function() SlashCmdList.HEALERALERT("test send") end)
-    local status = CreateFlatButton(f, "Status", 80, 22)
+    local status = CreateFlatButton(f, L["Status"], 80, 22)
     status:SetPoint("LEFT", send, "RIGHT", 8, 0)
-    status.tooltip = "Print what this client allows, in chat (/healeralert status)."
+    status.tooltip = L["Print what this client allows, in chat (/healeralert status)."]
     status:SetScript("OnClick", function() SlashCmdList.HEALERALERT("status") end)
 
     f.footer = CreateText(f, 10, TEXT_DIM)
     f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 12)
-    f.footer:SetText("/healeralert help for commands   ·   /healeralert log for recent decisions")
+    f.footer:SetText(L["/healeralert help for commands   ·   /healeralert log for recent decisions"])
 
     function f:Refresh()
-        self.charHeader:SetText(string.upper("This character" .. (PlayerName() and (": " .. PlayerName()) or "")))
+        self.charHeader:SetText(string.upper(L["This character"] .. (PlayerName() and (": " .. PlayerName()) or "")))
         self.activeText:SetText(ActiveText())
-        self.preview:SetText("Preview: |cffdddddd" .. SampleLine("start") .. "|r")
-        self.moveButton.label:SetText(bannerMoving and "Done" or "Move banner")
+        self.preview:SetText(L["Preview: |cffdddddd"] .. SampleLine("start") .. "|r")
+        self.moveButton.label:SetText(bannerMoving and L["Done"] or L["Move banner"])
         for _, c in ipairs(controls) do c:Refresh() end
     end
     f:SetScript("OnShow", function(self) self:Refresh() end)
@@ -1584,10 +1592,8 @@ local function RegisterSettingsPage()
     title:SetText(ADDON_TITLE)
     local desc = CreateText(panel, 12, TEXT_MAIN)
     desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -10)
-    desc:SetText("When you're the healer and get stunned, feared, silenced or otherwise can't cast,\n" ..
-        "Healer Alert tells your group in chat.\n\n" ..
-        "All settings are in the Healer Alert window. You can also type /healeralert.")
-    local open = CreateFlatButton(panel, "Open Options", 120, 24)
+    desc:SetText(L["When you're the healer and get stunned, feared, silenced or otherwise can't cast,\nHealer Alert tells your group in chat.\n\nAll settings are in the Healer Alert window. You can also type /healeralert."])
+    local open = CreateFlatButton(panel, L["Open Options"], 120, 24)
     open:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -14)
     open:SetScript("OnClick", function()
         if not InCombat() and HideUIPanel then
@@ -1626,7 +1632,7 @@ local function SetEnabled(on)
     end
     UpdateMinimapButton()
     RefreshOptions()
-    Print(charDB.enabled and "on for this character." or "off for this character. Type /healeralert on to turn it back on.")
+    Print(charDB.enabled and L["on for this character."] or L["off for this character. Type /healeralert on to turn it back on."])
 end
 
 local function CreateMinimapButton()
@@ -1672,9 +1678,9 @@ local function CreateMinimapButton()
         GameTooltip:AddLine(ADDON_TITLE, ACCENT[1], ACCENT[2], ACCENT[3])
         GameTooltip:AddLine(ActiveText(), 1, 1, 1, true)
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Left-click: options", 1, 1, 1)
-        GameTooltip:AddLine("Right-click: turn " .. (charDB.enabled and "off" or "on") .. " for this character", 1, 1, 1)
-        GameTooltip:AddLine("Drag: move this button", TEXT_DIM[1], TEXT_DIM[2], TEXT_DIM[3])
+        GameTooltip:AddLine(L["Left-click: options"], 1, 1, 1)
+        GameTooltip:AddLine(L["Right-click: turn "] .. (charDB.enabled and L["off"] or L["on"]) .. L[" for this character"], 1, 1, 1)
+        GameTooltip:AddLine(L["Drag: move this button"], TEXT_DIM[1], TEXT_DIM[2], TEXT_DIM[3])
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1700,64 +1706,64 @@ end
 local initialized = false
 
 local function Mark(v)
-    if v == true then return "|cff52dc6byes|r" end
-    if v == false then return "|cffdf4040no|r" end
-    return "|cff8f8f99" .. tostring(v) .. "|r"
+    if v == true then return L["|cff52dc6byes|r"] end
+    if v == false then return L["|cffdf4040no|r"] end
+    return "|cff8f8f99" .. L[tostring(v)] .. "|r"
 end
 
 local function PrintStatus()
     local f = db.facts
     local build = GetBuildInfo and select(1, GetBuildInfo()) or "?"
-    Print("status (client " .. tostring(build) .. ")")
+    Print(L["status (client "] .. tostring(build) .. ")")
     local active, why = Context()
-    print("  Now: " .. (active and "|cff52dc6bactive|r" or "|cff8f8f99waiting|r") .. " (" .. why .. ")")
+    print(L["  Now: "] .. (active and L["|cff52dc6bactive|r"] or L["|cff8f8f99waiting|r"]) .. " (" .. why .. ")")
     local g = InGroup() and GroupRole()
-    print("  Healer mode: " .. charDB.mode .. "   group role: " .. (g and ROLE_LABEL[g] or "none") ..
-        "   Role Lock role: " .. (RoleLockRole() and ROLE_LABEL[RoleLockRole()] or "none"))
-    print("  Loss-of-control API: " .. Mark(f.locApi) .. "   events: " .. Mark(supports.locEvents) ..
-        "   events seen: " .. tostring(f.locEventsSeen or 0))
-    print("  Loss-of-control fields out of combat: " .. Mark(f.locOutOfCombat or "not seen yet") ..
-        "   in combat: " .. Mark(f.locCombat or "not seen yet"))
-    print("  Types seen: " .. Mark(f.locTypesSeen or "none yet") .. "   most at once: " .. tostring(f.locCountMax or 0))
+    print(L["  Healer mode: "] .. L[charDB.mode] .. L["   group role: "] .. (g and ROLE_LABEL[g] or L["none"]) ..
+        L["   Role Lock role: "] .. (RoleLockRole() and ROLE_LABEL[RoleLockRole()] or L["none"]))
+    print(L["  Loss-of-control API: "] .. Mark(f.locApi) .. L["   events: "] .. Mark(supports.locEvents) ..
+        L["   events seen: "] .. tostring(f.locEventsSeen or 0))
+    print(L["  Loss-of-control fields out of combat: "] .. Mark(f.locOutOfCombat or L["not seen yet"]) ..
+        L["   in combat: "] .. Mark(f.locCombat or L["not seen yet"]))
+    print(L["  Types seen: "] .. Mark(f.locTypesSeen or L["none yet"]) .. L["   most at once: "] .. tostring(f.locCountMax or 0))
     local full = FullControl()
-    print("  HasFullControl: " .. Mark(type(HasFullControl) == "function" and (full == nil and (f.fullControl or "unknown") or "readable") or "absent") ..
-        "   control events: " .. Mark(supports.controlEvents) .. "   seen: " .. Mark(f.controlLostSeen or false))
-    print("  \"Can't do that while...\" errors: " .. Mark(supports.uiErrors) .. "   seen: " .. Mark(f.uiErrorSeen or false))
+    print(L["  HasFullControl: "] .. Mark(type(HasFullControl) == "function" and (full == nil and (f.fullControl or L["unknown"]) or L["readable"]) or L["absent"]) ..
+        L["   control events: "] .. Mark(supports.controlEvents) .. L["   seen: "] .. Mark(f.controlLostSeen or false))
+    print(L["  \"Can't do that while...\" errors: "] .. Mark(supports.uiErrors) .. L["   seen: "] .. Mark(f.uiErrorSeen and L[f.uiErrorSeen] or false))
     local heal = HealSchool()
-    print("  Interrupts: " .. Mark(supports.interrupts) .. "   seen: " .. tostring(f.interruptsSeen or 0) ..
-        "   healing lockouts recognised: " .. tostring(f.lockoutsSeen or 0) ..
-        "   your healing school: " .. Mark(heal and SchoolNames(heal) or "any"))
+    print(L["  Interrupts: "] .. Mark(supports.interrupts) .. L["   seen: "] .. tostring(f.interruptsSeen or 0) ..
+        L["   healing lockouts recognised: "] .. tostring(f.lockoutsSeen or 0) ..
+        L["   your healing school: "] .. Mark(heal and SchoolNames(heal) or L["any"]))
     local lockFn = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
-    print("  Chat lockdown check: " .. Mark(type(lockFn) == "function") .. "   locked now: " .. Mark(ChatLockdown()) ..
-        "   ever seen locked: " .. Mark(f.lockdownSeen or false))
+    print(L["  Chat lockdown check: "] .. Mark(type(lockFn) == "function") .. L["   locked now: "] .. Mark(ChatLockdown()) ..
+        L["   ever seen locked: "] .. Mark(f.lockdownSeen or false))
     local inside, kind = InInstance()
     local chatType, note = ResolveChannel()
-    print("  In instance: " .. Mark(inside) .. " (" .. kind .. ")   channel now: " ..
-        (chatType and ChannelName(chatType) or "none") .. (note and (" (" .. note .. ")") or ""))
-    print("  Last send: " .. Mark(f.lastSend or "nothing sent yet") .. (f.blocked and ("   game blocked: " .. Mark(f.blocked)) or ""))
+    print(L["  In instance: "] .. Mark(inside) .. " (" .. L[kind] .. L[")   channel now: "] ..
+        (chatType and ChannelName(chatType) or L["none"]) .. (note and (" (" .. note .. ")") or ""))
+    print(L["  Last send: "] .. Mark(f.lastSend or L["nothing sent yet"]) .. (f.blocked and (L["   game blocked: "] .. Mark(f.blocked)) or ""))
     local auraFn = C_Secrets and C_Secrets.ShouldAurasBeSecret
-    print("  Auras secret now: " .. Mark(type(auraFn) == "function" and (SafeBool(auraFn) and true or false) or "absent"))
+    print(L["  Auras secret now: "] .. Mark(type(auraFn) == "function" and (SafeBool(auraFn) and true or false) or L["absent"]))
 end
 
 local function PrintLog()
-    Print("recent decisions (newest last):")
-    if #db.log == 0 then print("  nothing yet.") end
+    Print(L["recent decisions (newest last):"])
+    if #db.log == 0 then print(L["  nothing yet."]) end
     for _, line in ipairs(db.log) do print("  " .. line) end
 end
 
 local function PrintHelp()
-    Print("commands:")
-    print("  /healeralert - open the options window")
-    print("  /healeralert on | off - turn it on or off for this character")
-    print("  /healeralert channel say | yell | group | off")
-    print("  /healeralert mode auto | always | never - when this character counts as the healer")
-    print("  /healeralert test - preview the banner and message (nothing sent)")
-    print("  /healeralert test send - really send one sample line")
-    print("  /healeralert test lockout - preview a healing lockout (add send to really send it)")
-    print("  /healeralert status - what this client allows and what the addon sees")
-    print("  /healeralert log - the last " .. LOG_SIZE .. " decisions")
-    print("  /healeralert minimap - show or hide the minimap button")
-    print("  /healeralert reset - reset window and banner positions")
+    Print(L["commands:"])
+    print(L["  /healeralert - open the options window"])
+    print(L["  /healeralert on | off - turn it on or off for this character"])
+    print(L["  /healeralert channel say | yell | group | off"])
+    print(L["  /healeralert mode auto | always | never - when this character counts as the healer"])
+    print(L["  /healeralert test - preview the banner and message (nothing sent)"])
+    print(L["  /healeralert test send - really send one sample line"])
+    print(L["  /healeralert test lockout - preview a healing lockout (add send to really send it)"])
+    print(L["  /healeralert status - what this client allows and what the addon sees"])
+    print(L["  /healeralert log - the last "] .. LOG_SIZE .. L[" decisions"])
+    print(L["  /healeralert minimap - show or hide the minimap button"])
+    print(L["  /healeralert reset - reset window and banner positions"])
 end
 
 local function RunTest(sendIt, lockout)
@@ -1766,31 +1772,31 @@ local function RunTest(sendIt, lockout)
     if lockout then cat, left, word = "lockout", 5, LockWord(HealSchool() or SCHOOL_HOLY) end
     local text = FillTemplate("start", cat, left, word)
     if db.showBanner then
-        ShowBanner(cat, left, "Test", word)
+        ShowBanner(cat, left, L["Test"], word)
         if banner then banner.hideAt = GetTime() + 4 end
         PlayAlertSound()
     end
     local chatType, note = ResolveChannel()
     if not sendIt then
-        Print("test: \"" .. text .. "\"")
-        print("  Would go to: " .. (chatType and ChannelName(chatType) or "nowhere") .. (note and (" (" .. note .. ")") or ""))
-        print("  Right now the addon is " .. (active and "active" or "waiting") .. ": " .. why .. ".")
+        Print(L["test: \""] .. text .. L["\""])
+        print(L["  Would go to: "] .. (chatType and ChannelName(chatType) or L["nowhere"]) .. (note and (" (" .. note .. ")") or ""))
+        print(L["  Right now the addon is "] .. (active and L["active"] or L["waiting"]) .. L[": "] .. why .. L["."])
         return
     end
     if not chatType then
-        Print("test not sent: " .. tostring(note) .. ".")
+        Print(L["test not sent: "] .. tostring(note) .. L["."])
         return
     end
     local sent, result = Announce("start", cat, left, true, word)
-    if banner then SetBannerSub(sent and ("Test: " .. result) or ("Test not sent: " .. result)) end
-    Print(sent and ("test sent to " .. ChannelName(chatType) .. ".") or ("test not sent: " .. tostring(result) .. "."))
+    if banner then SetBannerSub(sent and (L["Test: "] .. result) or (L["Test not sent: "] .. result)) end
+    Print(sent and (L["test sent to "] .. ChannelName(chatType) .. L["."]) or (L["test not sent: "] .. tostring(result) .. L["."]))
 end
 
 SLASH_HEALERALERT1 = "/healeralert"
 SLASH_HEALERALERT2 = "/healalert"
 SlashCmdList.HEALERALERT = function(msg)
     if not initialized then
-        Print("still loading, try again in a moment.")
+        Print(L["still loading, try again in a moment."])
         return
     end
     local line = string.lower((msg or ""):match("^%s*(.-)%s*$"))
@@ -1806,11 +1812,11 @@ SlashCmdList.HEALERALERT = function(msg)
     elseif cmd == "channel" and IsChoice(CHANNEL_CHOICES, arg) then
         db.channel = arg
         RefreshOptions()
-        Print("channel set to " .. arg .. ".")
+        Print(L["channel set to "] .. L[arg] .. L["."])
     elseif cmd == "mode" and IsChoice(MODE_CHOICES, arg) then
         charDB.mode = arg
         RefreshOptions()
-        Print("healer mode on this character: " .. arg .. ".")
+        Print(L["healer mode on this character: "] .. L[arg] .. L["."])
     elseif cmd == "test" then
         RunTest(arg:find("send", 1, true) ~= nil, arg:find("lock", 1, true) ~= nil)
     elseif cmd == "status" then
@@ -1821,12 +1827,12 @@ SlashCmdList.HEALERALERT = function(msg)
         db.showMinimap = not db.showMinimap
         UpdateMinimapButton()
         RefreshOptions()
-        Print(db.showMinimap and "minimap button shown." or "minimap button hidden. Type /healeralert minimap to bring it back.")
+        Print(db.showMinimap and L["minimap button shown."] or L["minimap button hidden. Type /healeralert minimap to bring it back."])
     elseif cmd == "reset" then
         db.optionsPosition, db.bannerPosition = nil, nil
         if options then ApplyFramePosition(options, "optionsPosition", "CENTER", 0, 30) end
         if banner then ApplyFramePosition(banner, "bannerPosition", "TOP", 0, -170) end
-        Print("window and banner positions reset.")
+        Print(L["window and banner positions reset."])
     else
         PrintHelp()
     end
@@ -1893,7 +1899,7 @@ local handlers = {
             return
         end
         Fact("locEventsSeen", (db.facts.locEventsSeen or 0) + 1)
-        Log("game: loss-of-control event")
+        Log(L["game: loss-of-control event"])
         local n = LocCountNow()
         locAddedAt, locBaseline = GetTime(), n and math.max(0, n - 1) or nil
         TryHiddenLock()
@@ -1913,11 +1919,11 @@ local handlers = {
     end,
     PLAYER_CONTROL_LOST = function()
         Fact("controlLostSeen", true)
-        Log("game: control lost")
+        Log(L["game: control lost"])
         Update()
     end,
     PLAYER_CONTROL_GAINED = function()
-        Log("game: control regained")
+        Log(L["game: control regained"])
         Update()
     end,
     UI_ERROR_MESSAGE = function(...)
@@ -1936,7 +1942,7 @@ local handlers = {
         if not charDB.hinted then
             charDB.hinted = true
             C_Timer.After(5, function()
-                Print("ready. Type /healeralert for options; it speaks up when you're the healer and can't cast.")
+                Print(L["ready. Type /healeralert for options; it speaks up when you're the healer and can't cast."])
             end)
         end
     end,
@@ -1956,10 +1962,10 @@ local handlers = {
         -- The game refused a chat line: stop using that channel until /reload.
         local what = type(fn) == "string" and not IsSecret(fn) and fn or "?"
         Fact("blocked", what)
-        Log("the game blocked " .. what)
+        Log(L["the game blocked "] .. what)
         if what:find("SendChatMessage") then
             blockedThisSession.SAY, blockedThisSession.YELL = true, true
-            Print("the game blocked an automatic chat line. /say and /yell now go to group chat until /reload.")
+            Print(L["the game blocked an automatic chat line. /say and /yell now go to group chat until /reload."])
         end
     end,
 }
@@ -1969,7 +1975,7 @@ eventFrame:RegisterEvent("PLAYER_LOGIN")
 eventFrame:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_LOGIN" then
         local ok, err = pcall(Initialize)
-        if not ok then Print("failed to load: " .. tostring(err)) end
+        if not ok then Print(L["failed to load: "] .. tostring(err)) end
         return
     end
     if not initialized then return end

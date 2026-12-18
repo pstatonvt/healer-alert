@@ -1,5 +1,7 @@
 ## Interface: 16001
 ## Title: |cffff7d0aHealer Alert|r
+## Title-zhCN: |cffff7d0a治疗预警|r (Healer Alert)
+## Notes-zhCN: 担任治疗时，若因昏迷、恐惧、沉默等效果无法施法，自动向队伍通报。输入 /healeralert 打开设置。
 ## Notes: When you're the healer and get stunned, feared, silenced or otherwise can't cast, tells your group in /say (or party chat). Type /healeralert.
 ## Version: 1.1.0
 ## IconTexture: Interface\AddOns\HealerAlert\media\icon
@@ -7,4 +9,5 @@
 ## SavedVariablesPerCharacter: HealerAlertCharDB
 ## OptionalDeps: RoleLock
 
+Locale.lua
 HealerAlert.lua
