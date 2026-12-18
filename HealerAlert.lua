@@ -111,6 +111,7 @@ local DEFAULT_TEMPLATES = {
 
 -- Account-wide: HealerAlertDB
 local DEFAULTS = {
+    optionsScale = 115,
     channel = "say",
     includeTime = true,
     againEnabled = false,
@@ -190,6 +191,7 @@ local function SanitizeDB(d)
     for k in pairs(d.templates) do
         if not DEFAULT_TEMPLATES[k] then d.templates[k] = nil end
     end
+    d.optionsScale = IsNumber(d.optionsScale) and math.max(80, math.min(175, math.floor(d.optionsScale + 0.5))) or DEFAULTS.optionsScale
     d.optionsPosition = SanitizePosition(d.optionsPosition)
     d.bannerPosition = SanitizePosition(d.bannerPosition)
     -- The decision log and client facts: plain strings, numbers and booleans only.
@@ -784,7 +786,9 @@ local function ApplyFramePosition(frame, key, point, x, y)
     frame:ClearAllPoints()
     local p = db[key]
     if p then
-        frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+        -- Saved positions are in UIParent units. Offsets use the scaled frame's units.
+        local ratio = UIParent:GetEffectiveScale() / frame:GetEffectiveScale()
+        frame:SetPoint(p[1], UIParent, p[2], p[3] * ratio, p[4] * ratio)
     else
         frame:SetPoint(point, UIParent, point, x, y)
     end
@@ -795,6 +799,43 @@ local function SaveFramePosition(frame, key)
     if not x or not y then return end
     local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
     db[key] = { "TOPLEFT", "BOTTOMLEFT", x * scale, y * scale }
+end
+
+-- Only the settings window scales. Keep the preferred percentage across resolution changes.
+local function AddScaleControls(f, bar, close)
+    local zhCN = GetLocale and GetLocale() == "zhCN"
+    local plus = CreateFlatButton(bar, "+", 22, 20)
+    plus:SetPoint("RIGHT", close, "LEFT", -10, 0)
+    plus.tooltip = zhCN and "放大设置窗口（每次 5%，最大 175%，受屏幕尺寸限制）" or "Enlarge settings by 5%"
+    local reset = CreateFlatButton(bar, "", 52, 20)
+    reset:SetPoint("RIGHT", plus, "LEFT", -2, 0)
+    reset.tooltip = zhCN and "点击恢复默认缩放（115%），仅影响设置窗口。" or "Reset settings scale to 115%"
+    local minus = CreateFlatButton(bar, "-", 22, 20)
+    minus:SetPoint("RIGHT", reset, "LEFT", -2, 0)
+    minus.tooltip = zhCN and "缩小设置窗口（每次 5%，最小 80%）" or "Shrink settings by 5%"
+
+    function f:ApplyOptionsScale()
+        local fit = math.floor(100 * math.min((UIParent:GetWidth() - 12) / self:GetWidth(),
+            (UIParent:GetHeight() - 12) / self:GetHeight()))
+        if fit <= 0 then return end
+        local pct = math.min(db.optionsScale, fit)
+        self:SetScale(pct / 100)
+        reset.label:SetText(pct .. "%")
+        plus:SetEnabled(pct < math.min(175, fit))
+        minus:SetEnabled(pct > 80)
+        ApplyFramePosition(self, "optionsPosition", "CENTER", 0, 30)
+    end
+    local function ChangeScale(delta)
+        local current = math.floor(f:GetScale() * 100 + 0.5)
+        db.optionsScale = delta and math.min(175, math.max(80, current + delta)) or DEFAULTS.optionsScale
+        f:ApplyOptionsScale()
+    end
+    plus:SetScript("OnClick", function() ChangeScale(5) end)
+    minus:SetScript("OnClick", function() ChangeScale(-5) end)
+    reset:SetScript("OnClick", function() ChangeScale() end)
+    pcall(f.RegisterEvent, f, "UI_SCALE_CHANGED")
+    pcall(f.RegisterEvent, f, "DISPLAY_SIZE_CHANGED")
+    f:SetScript("OnEvent", function(self) if self:IsShown() then self:ApplyOptionsScale() end end)
 end
 
 -- A dark window with a title bar that drags it; Esc closes it.
@@ -850,6 +891,7 @@ local function CreateWindow(name, w, h, positionKey, defaultY, subtitleText)
     close.hoverColor = DANGER
     close:SetScript("OnClick", function() f:Hide() end)
     f.closeButton = close
+    AddScaleControls(f, bar, close)
     return f
 end
 
@@ -907,6 +949,7 @@ local function CreateBanner()
         if state then state.dismissed = true end
     end)
     f.closeButton = close
+    AddScaleControls(f, bar, close)
     f.sub = CreateText(f, 11, TEXT_DIM)
     f.sub:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 10, 1)
     f.sub:SetPoint("RIGHT", f, "RIGHT", -12, 0)
@@ -1557,7 +1600,7 @@ local function CreateOptions()
         self.moveButton.label:SetText(bannerMoving and "Done" or "Move banner")
         for _, c in ipairs(controls) do c:Refresh() end
     end
-    f:SetScript("OnShow", function(self) self:Refresh() end)
+    f:SetScript("OnShow", function(self) self:ApplyOptionsScale(); self:Refresh() end)
     f:SetScript("OnHide", function() if bannerMoving then SetBannerMoving(false) end end)
     return f
 end
