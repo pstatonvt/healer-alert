@@ -95,7 +95,7 @@ local CHANNEL_CHOICES = {
     { label = "Off", value = "off", tooltip = "Nothing in chat: only the on-screen alert." },
 }
 local MODE_CHOICES = {
-    { label = "Auto", value = "auto", tooltip = "You count as the healer when your group role is Healer.\nWith no group role, Role Lock's role is used (if you have Role Lock)." },
+    { label = "Auto", value = "auto", tooltip = "You count as the healer when your group role is Healer.\nWith no group role: Role Lock's role if you have Role Lock,\nthen your talents (most points in a healing tree),\nthen your class (priest, paladin, druid or shaman)." },
     { label = "Always", value = "always", tooltip = "Always treat this character as the healer." },
     { label = "Never", value = "never", tooltip = "Never treat this character as the healer." },
 }
@@ -401,6 +401,78 @@ local function RoleLockRole()
     return ROLE_LABEL[r] and r or nil
 end
 
+-- Talents. On Forever a group role is only ever set by hand, and most players never set
+-- one, so without this the addon stayed quiet for nearly everyone. Each class has one
+-- talent tree split into groups (the old talent tabs); the group with the most points is
+-- your spec. These are the game's IDs for the healing groups.
+local HEALING_TALENT_GROUPS = {
+    [11340] = "Restoration", -- druid
+    [11486] = "Holy",        -- paladin
+    [11608] = "Discipline",  -- priest
+    [11615] = "Holy",        -- priest
+    [11362] = "Restoration", -- shaman
+}
+local talentRole, talentNote -- "HEALER" / "OTHER" / nil (no points or unreadable), and a reason
+local talentsStale = true
+
+-- fn(...) as a plain value, or nil when absent, raising or secret.
+local function SafeCall(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, v = pcall(fn, ...)
+    if not ok or IsSecret(v) then return nil end
+    return v
+end
+
+-- "HEALER" or "OTHER" from the talent group with the most points, plus a reason;
+-- nil plus a reason when there are no points or the client doesn't say.
+local function ReadTalentRole()
+    local ct, tr = rawget(_G, "C_ClassTalents"), rawget(_G, "C_Traits")
+    if type(ct) ~= "table" or type(tr) ~= "table" then return nil, "no talent API" end
+    local configID = SafeCall(ct.GetActiveConfigID)
+    if type(configID) ~= "number" then return nil, "talents not loaded" end
+    local trees = Field(SafeCall(tr.GetConfigInfo, configID), "treeIDs")
+    local treeID = type(trees) == "table" and Field(trees, 1) or nil
+    if type(treeID) ~= "number" then return nil, "no talent tree" end
+    local groups = SafeCall(tr.GetGroupDisplayInfoByTreeID, treeID)
+    local ids = {}
+    if type(groups) == "table" then
+        for i = 1, math.min(#groups, 20) do
+            local id = Field(groups[i], "groupID")
+            if type(id) == "number" then ids[#ids + 1] = id end
+        end
+    end
+    if #ids == 0 then return nil, "no talent groups" end
+    local spentList = SafeCall(tr.GetGroupCurrencyInfo, configID, ids)
+    if type(spentList) ~= "table" then return nil, "talent points unreadable" end
+    local bestID, bestSpent = nil, 0
+    for i = 1, math.min(#spentList, 20) do
+        local info = spentList[i]
+        local id = Field(info, "traitNodeGroupID")
+        local currencies = Field(info, "currencyInfos")
+        local spent = Field(type(currencies) == "table" and Field(currencies, 1) or nil, "spent")
+        if type(id) == "number" and IsNumber(spent) and spent > 0
+            and (spent > bestSpent or (spent == bestSpent and id < bestID)) then
+            bestID, bestSpent = id, spent
+        end
+    end
+    if not bestID then return nil, "no talent points spent" end
+    if HEALING_TALENT_GROUPS[bestID] then return "HEALER", HEALING_TALENT_GROUPS[bestID] .. " talents" end
+    return "OTHER", "talents not in a healing tree"
+end
+
+-- Talents are read out of combat and kept; a change in combat is read when combat ends.
+local function RefreshTalents()
+    if InCombat() then
+        talentsStale = true
+        return
+    end
+    talentsStale = false
+    local ok, role, note = pcall(ReadTalentRole)
+    if not ok then role, note = nil, "talent read failed" end
+    talentRole, talentNote = role, note
+    Fact("talents", tostring(role or "none") .. ": " .. tostring(note))
+end
+
 -- true/false plus a short reason.
 local function IsHealer()
     if charDB.mode == "always" then return true, "healer mode Always" end
@@ -411,7 +483,11 @@ local function IsHealer()
     local rl = RoleLockRole()
     if rl == "HEALER" then return true, "Role Lock role Healer" end
     if rl then return false, "your Role Lock role is " .. ROLE_LABEL[rl] end
-    return false, "no healer role set (group role or Role Lock)"
+    if talentsStale then RefreshTalents() end
+    if talentRole == "HEALER" then return true, talentNote end
+    if talentRole == "OTHER" then return false, "your " .. talentNote end
+    if HEAL_SCHOOL[PlayerClass() or ""] then return true, "healing class" end
+    return false, "not a healing class (set Healer to Always to use it anyway)"
 end
 
 -- active, reason, solo
@@ -1713,7 +1789,9 @@ local function PrintStatus()
     print("  Now: " .. (active and "|cff52dc6bactive|r" or "|cff8f8f99waiting|r") .. " (" .. why .. ")")
     local g = InGroup() and GroupRole()
     print("  Healer mode: " .. charDB.mode .. "   group role: " .. (g and ROLE_LABEL[g] or "none") ..
-        "   Role Lock role: " .. (RoleLockRole() and ROLE_LABEL[RoleLockRole()] or "none"))
+        "   Role Lock role: " .. (RoleLockRole() and ROLE_LABEL[RoleLockRole()] or "none") ..
+        "   talents: " .. (talentRole == "HEALER" and "healer" or talentRole == "OTHER" and "not healing" or "unknown") ..
+        " (" .. tostring(talentNote or "not read yet") .. ")")
     print("  Loss-of-control API: " .. Mark(f.locApi) .. "   events: " .. Mark(supports.locEvents) ..
         "   events seen: " .. tostring(f.locEventsSeen or 0))
     print("  Loss-of-control fields out of combat: " .. Mark(f.locOutOfCombat or "not seen yet") ..
@@ -1871,7 +1949,9 @@ local function Initialize()
         or TryRegister("UNIT_SPELLCAST_INTERRUPTED")
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST",
         "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "CINEMATIC_START", "CINEMATIC_STOP",
-        "PLAY_MOVIE", "STOP_MOVIE", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+        "PLAY_MOVIE", "STOP_MOVIE", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
+        "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED", "ACTIVE_TALENT_GROUP_CHANGED",
+        "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_REGEN_ENABLED" }) do
         TryRegister(e)
     end
     Safe(RegisterSettingsPage)
@@ -1931,6 +2011,7 @@ local handlers = {
         pauseUntil = GetTime() + 3
         state, reported, controlLostSince = nil, nil, nil
         hiddenLock, interruptAt, locAddedAt = nil, nil, nil
+        talentsStale = true
         -- A loading screen ends whatever was going on: never leave an alert behind.
         if banner and banner:IsShown() and not bannerMoving then banner:Hide() end
         if not charDB.hinted then
@@ -1947,6 +2028,11 @@ local handlers = {
     PLAYER_UNGHOST = function() deadAnnounced = false end,
     GROUP_ROSTER_UPDATE = function() RefreshOptions() end,
     PLAYER_ROLES_ASSIGNED = function() RefreshOptions() end,
+    PLAYER_TALENT_UPDATE = function() talentsStale = true end,
+    TRAIT_CONFIG_UPDATED = function() talentsStale = true end,
+    ACTIVE_TALENT_GROUP_CHANGED = function() talentsStale = true end,
+    PLAYER_SPECIALIZATION_CHANGED = function() talentsStale = true end,
+    PLAYER_REGEN_ENABLED = function() if talentsStale then RefreshTalents() end end,
     CINEMATIC_START = function() inCinematic = true end,
     CINEMATIC_STOP = function() inCinematic = false; pauseUntil = GetTime() + 1 end,
     PLAY_MOVIE = function() inCinematic = true end,

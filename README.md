@@ -16,9 +16,11 @@ Healer Alert tells your group in chat:
   locks the school your heals use, it says "Ashwyn is Holy locked, unable to
   cast". A lock on a school you don't heal with (a priest's Shadow, a druid's
   Arcane) is ignored
-- Only when you're the healer: your group role, or your
-  [Role Lock](https://github.com/pstatonvt/role-lock) role when no group role is
-  set. Each character can also be set to Always or Never
+- Only when you're the healer: your group role if you set one. Without one it
+  uses your [Role Lock](https://github.com/pstatonvt/role-lock) role, then your
+  talents (most points in Holy, Discipline or Restoration), then your class
+  (priest, paladin, druid or shaman). Each character can also be set to Always
+  or Never
 - Choose the channel: **Say** (default), **Yell**, **Group** (party, raid or
   instance chat, picked for you) or **Off**
 - Edit the wording: `{name}`, `{status}` and `{time}` are filled in
