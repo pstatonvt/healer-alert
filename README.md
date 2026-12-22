@@ -41,8 +41,11 @@ Healer Alert tells your group in chat:
   character. This client hides which kind it is, so it counts in combat when
   the game also says you've lost control of your character (stun, fear,
   incapacitate, mind control); the line then says "crowd-controlled" without
-  a time. Silences are caught the moment you try to cast and the game says
-  "Can't do that while silenced". Roots, snares and disarms are never
+  a time. **Silences** leave you in control, so they're told apart from roots
+  by your heals: when a hidden loss of control makes your heal unusable (and
+  not because you're out of mana or in a form), you're silenced. If the game
+  doesn't show that, a silence is still caught the moment you try to cast and
+  the game says "Can't do that while silenced". Roots, snares and disarms are never
   announced, and neither are portals, elevators or cutscenes (out of combat).
 - **Healing lockouts.** When the game says which school is locked, that's
   used. This client hides it, so a lockout is recognised when your own cast is

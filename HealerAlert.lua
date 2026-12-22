@@ -1218,6 +1218,79 @@ local function FullControl()
     return v and true or false
 end
 
+-------------------------------------------------------------------------------
+-- Silences without a cast attempt
+-------------------------------------------------------------------------------
+-- A silence leaves you in control of your character, so in combat (type hidden) it looks
+-- like a root. What tells them apart: a silence makes your heals unusable, a root doesn't.
+-- One known heal per class is checked (rank 1 IDs; all ranks stay in the spell book).
+local HEAL_PROBE = {
+    PRIEST = { 2050, 2054, 2061 },  -- Lesser Heal, Heal, Flash Heal
+    PALADIN = { 635, 19750 },       -- Holy Light, Flash of Light
+    DRUID = { 5185, 774 },          -- Healing Touch, Rejuvenation
+    SHAMAN = { 331, 8004 },         -- Healing Wave, Lesser Healing Wave
+}
+-- Forms that stop heals on their own (cat, bear, moonkin, Ghost Wolf, Shadowform).
+-- A paladin's auras count as forms too, but don't stop heals, so paladins aren't checked.
+local FORM_CLASSES = { DRUID = true, SHAMAN = true, PRIEST = true }
+local PROBE_SETTLE = 0.3       -- seconds heals must stay unusable before it counts
+local SILENCE_HOLD_MAX = 10    -- longest an error-caught silence is held by its hidden entry
+local healSeenUsable = false   -- the check has read "usable" at least once: it works here
+local unusableSince, probeCounted
+
+-- true / false whether your heal can be cast now; nil when it can't be told
+-- (no known heal, unreadable, or only out of mana).
+local function HealUsable()
+    local list = HEAL_PROBE[PlayerClass() or ""]
+    if not list then return nil end
+    local usableFn = (C_Spell and C_Spell.IsSpellUsable) or rawget(_G, "IsUsableSpell")
+    if type(usableFn) ~= "function" then return nil end
+    local knownFn = rawget(_G, "IsPlayerSpell") or rawget(_G, "IsSpellKnown")
+    for _, id in ipairs(list) do
+        if type(knownFn) ~= "function" or SafeBool(knownFn, id) then
+            local ok, usable, noMana = pcall(usableFn, id)
+            if ok then
+                if IsSecret(usable) or IsSecret(noMana) then
+                    if InCombat() then Fact("healUsableCombat", "secret") end
+                    return nil
+                end
+                if InCombat() then Fact("healUsableCombat", "readable") end
+                if usable then return true end
+                if noMana then return nil end -- out of mana says nothing about a silence
+                return false
+            end
+        end
+    end
+    return nil
+end
+
+local function InHealBlockingForm()
+    if not FORM_CLASSES[PlayerClass() or ""] then return false end
+    local form = SafeCall(rawget(_G, "GetShapeshiftForm"))
+    return form ~= 0 -- unreadable counts as blocking: never guess a silence
+end
+
+-- true while a hidden loss of control has made your heals unusable without taking control away.
+local function SilencedByProbe(now, inCombat, full, sawUnknown, locStatus)
+    local usable = HealUsable()
+    if usable then
+        healSeenUsable, unusableSince = true, nil
+        return false
+    end
+    if usable == nil or not healSeenUsable or not inCombat or full ~= true
+        or not (sawUnknown or locStatus == "secret") or hiddenLock or InHealBlockingForm() then
+        unusableSince = nil
+        return false
+    end
+    if not unusableSince then unusableSince, probeCounted = now, false end
+    if now - unusableSince < PROBE_SETTLE then return false end
+    if not probeCounted then
+        probeCounted = true
+        Fact("silenceChecksHit", (db.facts.silenceChecksHit or 0) + 1)
+    end
+    return true
+end
+
 local pauseUntil = 0
 local inCinematic = false
 local controlLostSince        -- HasFullControl() went false at this time
@@ -1264,8 +1337,8 @@ local function CurrentControl()
     local now = GetTime()
     -- In combat this client hides the type, so a hidden loss of control alone could be a root
     -- (you can still heal). It only counts when the game also says you've lost control of your
-    -- character (stun, fear, incapacitate, mind control). Silences are caught by the game's
-    -- "Can't do that while silenced" error instead.
+    -- character (stun, fear, incapacitate, mind control). Silences are caught below: by your
+    -- heals turning unusable, or by the game's "Can't do that while silenced" error.
     -- This client hides the type out of combat too, and portals, elevators and cutscenes also
     -- take control away (a mage portal triggered an alert in 1.0.3). So a hidden-type crowd
     -- control only counts in combat. The control flag alone (no loss-of-control entry at all)
@@ -1292,11 +1365,17 @@ local function CurrentControl()
     elseif full ~= false then
         controlLostSince, controlFlagStuck = nil, false
     end
-    if reported and now < reported.untilTime and db.cats[reported.cat] then
-        return reported.cat, nil, "game error"
+    if reported and db.cats[reported.cat] then
+        -- A silence lasts while its hidden loss-of-control entry does, not only 3 s past the error.
+        local held = reported.cat == "silence" and sawUnknown and full ~= false
+            and now < reported.start + SILENCE_HOLD_MAX
+        if now < reported.untilTime or held then return reported.cat, nil, "game error" end
     end
     local lockWord = HiddenLockActive(now, full == false and not controlFlagStuck, count)
     if lockWord and db.cats.lockout then return "lockout", nil, "interrupt", lockWord end
+    if db.cats.silence and SilencedByProbe(now, inCombat, full, sawUnknown, locStatus) then
+        return "silence", nil, "heals unusable"
+    end
     return nil
 end
 
@@ -1805,6 +1884,9 @@ local function PrintStatus()
     print("  Interrupts: " .. Mark(supports.interrupts) .. "   seen: " .. tostring(f.interruptsSeen or 0) ..
         "   healing lockouts recognised: " .. tostring(f.lockoutsSeen or 0) ..
         "   your healing school: " .. Mark(heal and SchoolNames(heal) or "any"))
+    print("  Silence check (heals unusable): " .. Mark(HEAL_PROBE[PlayerClass() or ""] and true or false) ..
+        "   read usable: " .. Mark(healSeenUsable) .. "   in combat: " .. Mark(f.healUsableCombat or "not seen yet") ..
+        "   silences caught: " .. tostring(f.silenceChecksHit or 0))
     local lockFn = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
     print("  Chat lockdown check: " .. Mark(type(lockFn) == "function") .. "   locked now: " .. Mark(ChatLockdown()) ..
         "   ever seen locked: " .. Mark(f.lockdownSeen or false))
@@ -2004,13 +2086,13 @@ local handlers = {
         local cat = UIErrorCategory(...)
         if not cat then return end
         Fact("uiErrorSeen", cat)
-        reported = { cat = cat, untilTime = GetTime() + 3 }
+        reported = { cat = cat, start = GetTime(), untilTime = GetTime() + 3 }
         Update()
     end,
     PLAYER_ENTERING_WORLD = function()
         pauseUntil = GetTime() + 3
         state, reported, controlLostSince = nil, nil, nil
-        hiddenLock, interruptAt, locAddedAt = nil, nil, nil
+        hiddenLock, interruptAt, locAddedAt, unusableSince = nil, nil, nil, nil
         talentsStale = true
         -- A loading screen ends whatever was going on: never leave an alert behind.
         if banner and banner:IsShown() and not bannerMoving then banner:Hide() end
